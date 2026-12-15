@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  Database,
+  History,
+  Lock,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import {
+  UnauthorizedError,
+  deleteSavedRun,
+  fetchAuthStatus,
+  fetchProvidersStatus,
+  fetchRunDetail,
+  fetchSavedRuns,
+  pollResearchJob,
+  startResearchJob,
+  updateRunKeyword,
+  verifyAccessKey,
+} from "./api";
+import type {
+  BusinessFormPayload,
+  KeywordSearchOutput,
+  ProvidersStatus,
+  RecommendedChannel,
+  ResearchJobStatus,
+  RunSummaryItem,
+  SearchIntent,
+} from "./types";
+import { ResearchForm } from "./components/ResearchForm";
+import { ResultsDashboard } from "./components/ResultsDashboard";
+
+export function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authLocked, setAuthLocked] = useState(false);
+  const [accessKeyInput, setAccessKeyInput] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [providersStatus, setProvidersStatus] = useState<ProvidersStatus | null>(null);
+  const [savedRuns, setSavedRuns] = useState<RunSummaryItem[]>([]);
+  const [activeRun, setActiveRun] = useState<KeywordSearchOutput | null>(null);
+  const [activeJob, setActiveJob] = useState<ResearchJobStatus | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadSidebarData = useCallback(async () => {
+    try {
+      const [status, runs] = await Promise.all([
+        fetchProvidersStatus(),
+        fetchSavedRuns(),
+      ]);
+      setProvidersStatus(status);
+      setSavedRuns(runs);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error("Failed loading initial studio state:", err);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const auth = await fetchAuthStatus();
+        if (auth.auth_required && !auth.authenticated) {
+          setAuthLocked(true);
+        } else {
+          setAuthLocked(false);
+          await loadSidebarData();
+        }
+      } catch (err) {
+        console.error("Auth check failed:", err);
+      } finally {
+        setAuthChecked(true);
+      }
+    })();
+  }, [loadSidebarData]);
+
+  // Poll running job until completion or failure
+  useEffect(() => {
+    if (!activeJob || activeJob.status === "completed" || activeJob.status === "failed") {
+      return;
+    }
+    const timer = window.setInterval(async () => {
+      try {
+        const updated = await pollResearchJob(activeJob.job_id);
+        setActiveJob(updated);
+        if (updated.status === "completed" && updated.result) {
+          setActiveRun(updated.result);
+          setIsSubmitting(false);
+          void loadSidebarData();
+        } else if (updated.status === "failed") {
+          setErrorMessage(updated.error || updated.message || "Job failed");
+          setIsSubmitting(false);
+        }
+      } catch (err) {
+        if (err instanceof UnauthorizedError) {
+          setAuthLocked(true);
+        } else {
+          setErrorMessage(err instanceof Error ? err.message : "Polling error");
+        }
+        setIsSubmitting(false);
+      }
+    }, 900);
+
+    return () => window.clearInterval(timer);
+  }, [activeJob, loadSidebarData]);
+
+  const handleUnlock = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    const ok = await verifyAccessKey(accessKeyInput.trim());
+    if (!ok) {
+      setAuthError("Invalid access key. Please check APP_ACCESS_KEY.");
+      return;
+    }
+    setAuthLocked(false);
+    setAccessKeyInput("");
+    await loadSidebarData();
+  };
+
+  const handleSubmitResearch = async (payload: BusinessFormPayload, topN: number) => {
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const job = await startResearchJob(payload, topN);
+      setActiveJob(job);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to start job");
+      }
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSelectSavedRun = async (runId: string) => {
+    setErrorMessage(null);
+    try {
+      const detail = await fetchRunDetail(runId);
+      setActiveRun(detail);
+      setActiveJob(null);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to load run");
+      }
+    }
+  };
+
+  const handleDeleteRun = async (runId: string) => {
+    try {
+      await deleteSavedRun(runId);
+      if (activeRun?.metadata.run_id === runId) {
+        setActiveRun(null);
+      }
+      await loadSidebarData();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleUpdateKeyword = async (
+    keywordId: string,
+    patch: {
+      is_selected?: boolean;
+      search_intent?: SearchIntent;
+      recommended_channel?: RecommendedChannel;
+    }
+  ) => {
+    if (!activeRun) return;
+    try {
+      const updated = await updateRunKeyword(activeRun.metadata.run_id, keywordId, patch);
+      setActiveRun(updated);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      }
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Loading Keyword Studio...
+      </div>
+    );
+  }
+
+  if (authLocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
+        <form
+          onSubmit={handleUnlock}
+          className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+        >
+          <div className="mb-4 flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <Lock className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold">Keyword Studio</h1>
+              <p className="text-xs text-slate-400">Protected workspace</p>
+            </div>
+          </div>
+
+          {authError && (
+            <div className="mb-3 rounded-lg border border-rose-800 bg-rose-950/70 px-3 py-2 text-xs text-rose-200">
+              {authError}
+            </div>
+          )}
+
+          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            Dashboard Access Key
+          </label>
+          <input
+            type="password"
+            required
+            value={accessKeyInput}
+            onChange={(e) => setAccessKeyInput(e.target.value)}
+            placeholder="Enter APP_ACCESS_KEY"
+            className="mb-4 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+          >
+            Unlock Dashboard
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      {/* Sidebar */}
+      <aside className="flex w-72 shrink-0 flex-col border-r border-slate-200 bg-slate-950 text-slate-100">
+        <div className="flex items-center gap-2.5 border-b border-slate-800 px-5 py-4">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-sm font-bold tracking-tight">Keyword Studio</div>
+            <div className="text-[11px] text-slate-400">Gemini + Verified Metrics</div>
+          </div>
+        </div>
+
+        <div className="p-4">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveRun(null);
+              setErrorMessage(null);
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+          >
+            <Plus className="h-4 w-4" />
+            New Keyword Research
+          </button>
+        </div>
+
+        {/* Provider Status Card */}
+        <div className="mx-4 mb-4 rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-xs">
+          <div className="mb-2 flex items-center gap-1.5 font-semibold text-slate-300">
+            <Database className="h-3.5 w-3.5 text-indigo-400" />
+            Connected Engines
+          </div>
+          <div className="space-y-1.5 text-slate-400">
+            <div className="flex items-center justify-between">
+              <span>Gemini AI</span>
+              <span
+                className={`inline-flex items-center gap-1 font-medium ${
+                  providersStatus?.gemini.configured ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                {providersStatus?.gemini.configured ? providersStatus.gemini.model : "Missing key"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Metrics API</span>
+              <span
+                className={`font-medium ${
+                  providersStatus?.metrics.verified_metrics_available
+                    ? "text-emerald-400"
+                    : "text-amber-400"
+                }`}
+              >
+                {providersStatus?.metrics.verified_metrics_available
+                  ? providersStatus.metrics.active_provider
+                  : "Unverified mode"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Saved Runs History */}
+        <div className="flex flex-1 flex-col overflow-hidden px-4 pb-4">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <History className="h-3.5 w-3.5" />
+            Saved Research Runs
+          </div>
+          <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+            {savedRuns.length === 0 && (
+              <div className="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
+                No saved runs yet. Run your first business analysis.
+              </div>
+            )}
+            {savedRuns.map((item) => {
+              const isSelected = activeRun?.metadata.run_id === item.run_id;
+              return (
+                <div
+                  key={item.run_id}
+                  className={`group flex items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                    isSelected
+                      ? "bg-slate-800 text-white"
+                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectSavedRun(item.run_id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate font-medium">{item.business_name}</div>
+                    <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                      {item.keyword_count} kw • {item.country_code} •{" "}
+                      {item.metrics_verified ? item.metrics_provider : "AI only"}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteRun(item.run_id)}
+                    title="Delete run"
+                    className="ml-2 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-700 hover:text-rose-400 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 overflow-y-auto p-6 lg:p-8">
+        {activeRun ? (
+          <ResultsDashboard
+            run={activeRun}
+            onUpdateKeyword={handleUpdateKeyword}
+            onNewResearch={() => {
+              setActiveRun(null);
+              setErrorMessage(null);
+            }}
+          />
+        ) : (
+          <ResearchForm
+            providersStatus={providersStatus}
+            activeJob={activeJob}
+            isSubmitting={isSubmitting}
+            errorMessage={errorMessage}
+            onSubmit={handleSubmitResearch}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;

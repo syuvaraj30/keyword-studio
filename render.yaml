@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: keyword-studio
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: keyword-studio-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_ACCESS_KEY
+        generateValue: true
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_EXPANSION_MODEL
+        value: gemini-3.5-flash-lite
+      - key: METRICS_PROVIDER
+        value: auto
+      - key: DATABASE_URL
+        value: /data/keyword_research.db
+      - key: CORS_ORIGINS
+        value: "*"

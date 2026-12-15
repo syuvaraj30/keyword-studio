@@ -1,0 +1,135 @@
+import type {
+  BusinessFormPayload,
+  KeywordSearchOutput,
+  ProvidersStatus,
+  ResearchJobStatus,
+  RunSummaryItem,
+  SearchIntent,
+  RecommendedChannel,
+} from "./types";
+
+const ACCESS_KEY_STORAGE = "keyword_studio_access_key";
+
+export function getStoredAccessKey(): string {
+  return sessionStorage.getItem(ACCESS_KEY_STORAGE) || "";
+}
+
+export function setStoredAccessKey(key: string): void {
+  if (key) {
+    sessionStorage.setItem(ACCESS_KEY_STORAGE, key);
+  } else {
+    sessionStorage.removeItem(ACCESS_KEY_STORAGE);
+  }
+}
+
+export class UnauthorizedError extends Error {
+  constructor(message = "Access key required or invalid") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const accessKey = getStoredAccessKey();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init?.headers as Record<string, string>) || {}),
+  };
+  if (accessKey) {
+    headers["X-App-Access-Key"] = accessKey;
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    headers,
+  });
+  if (res.status === 401) {
+    setStoredAccessKey("");
+    throw new UnauthorizedError();
+  }
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || body);
+    } catch {
+      detail = await res.text();
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function fetchAuthStatus(): Promise<{ auth_required: boolean; authenticated: boolean }> {
+  return apiJson<{ auth_required: boolean; authenticated: boolean }>("/api/v1/auth/status");
+}
+
+export async function verifyAccessKey(accessKey: string): Promise<boolean> {
+  const res = await fetch("/api/v1/auth/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ access_key: accessKey }),
+  });
+  if (!res.ok) {
+    return false;
+  }
+  setStoredAccessKey(accessKey);
+  return true;
+}
+
+export function fetchProvidersStatus(): Promise<ProvidersStatus> {
+  return apiJson<ProvidersStatus>("/api/v1/providers/status");
+}
+
+export function startResearchJob(
+  payload: BusinessFormPayload,
+  topN: number
+): Promise<ResearchJobStatus> {
+  return apiJson<ResearchJobStatus>(`/api/v1/research/jobs?top_n=${topN}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function pollResearchJob(jobId: string): Promise<ResearchJobStatus> {
+  return apiJson<ResearchJobStatus>(`/api/v1/research/jobs/${jobId}`);
+}
+
+export function fetchSavedRuns(): Promise<RunSummaryItem[]> {
+  return apiJson<RunSummaryItem[]>("/api/v1/research/runs");
+}
+
+export function fetchRunDetail(runId: string): Promise<KeywordSearchOutput> {
+  return apiJson<KeywordSearchOutput>(`/api/v1/research/runs/${runId}`);
+}
+
+export function deleteSavedRun(runId: string): Promise<{ deleted: boolean }> {
+  return apiJson<{ deleted: boolean }>(`/api/v1/research/runs/${runId}`, {
+    method: "DELETE",
+  });
+}
+
+export function updateRunKeyword(
+  runId: string,
+  keywordId: string,
+  patch: {
+    is_selected?: boolean;
+    cluster_name?: string;
+    search_intent?: SearchIntent;
+    recommended_channel?: RecommendedChannel;
+  }
+): Promise<KeywordSearchOutput> {
+  return apiJson<KeywordSearchOutput>(
+    `/api/v1/research/runs/${runId}/keywords/${keywordId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }
+  );
+}
+
+export function getExportUrl(runId: string, format: "csv" | "json"): string {
+  const accessKey = getStoredAccessKey();
+  const base = `/api/v1/research/runs/${runId}/export?format=${format}`;
+  return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
+}
