@@ -151,7 +151,7 @@ export function ResearchForm({
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6"
       >
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
