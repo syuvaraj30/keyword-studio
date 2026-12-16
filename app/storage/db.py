@@ -16,7 +16,9 @@ from app.models import (
     KeywordSelectionUpdate,
     RawKeywordIdea,
     RunSummaryItem,
+    SerpInsightsSummary,
 )
+from app.providers.serp import merge_serp_insights
 
 
 class DatabaseStore:
@@ -260,3 +262,111 @@ class DatabaseStore:
             )
             await db.commit()
             return cursor.rowcount > 0
+
+    @staticmethod
+    def _make_serp_cache_key(
+        provider: str, country_code: str, language_code: str, query: str
+    ) -> str:
+        norm_q = " ".join(query.lower().split())
+        return f"serp:{provider.lower()}:{country_code.upper()}:{language_code.lower()}:{norm_q}"
+
+    async def get_cached_serp(
+        self,
+        provider: str,
+        country_code: str,
+        language_code: str,
+        queries: list[str],
+    ) -> dict[str, SerpInsightsSummary]:
+        if not queries or provider == "none":
+            return {}
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=self.cache_ttl_hours)
+        keys = [
+            self._make_serp_cache_key(provider, country_code, language_code, q)
+            for q in queries
+        ]
+        placeholders = ",".join("?" for _ in keys)
+        results: dict[str, SerpInsightsSummary] = {}
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                f"SELECT payload_json, updated_at FROM keyword_cache WHERE cache_key IN ({placeholders})",
+                keys,
+            ) as cursor:
+                async for payload_json, updated_at_str in cursor:
+                    try:
+                        updated_at = datetime.fromisoformat(updated_at_str)
+                        if updated_at.tzinfo is None:
+                            updated_at = updated_at.replace(tzinfo=timezone.utc)
+                        if updated_at < cutoff:
+                            continue
+                        summary = SerpInsightsSummary.model_validate_json(payload_json)
+                        for seed in summary.queried_seeds:
+                            results[seed.lower()] = summary
+                    except Exception:
+                        continue
+        return results
+
+    async def put_cached_serp(
+        self,
+        provider: str,
+        country_code: str,
+        language_code: str,
+        summary: SerpInsightsSummary,
+    ) -> None:
+        if provider == "none" or not summary.verified or not summary.queried_seeds:
+            return
+        now_iso = datetime.now(timezone.utc).isoformat()
+        rows = []
+        for seed in summary.queried_seeds:
+            per_seed = SerpInsightsSummary(
+                provider=summary.provider,
+                verified=True,
+                queried_seeds=[seed],
+                people_also_ask=[
+                    p for p in summary.people_also_ask if p.source_query.lower() == seed.lower()
+                ],
+                people_also_search_for=[
+                    r for r in summary.people_also_search_for if r.source_query.lower() == seed.lower()
+                ],
+                warnings=summary.warnings,
+            )
+            rows.append(
+                (
+                    self._make_serp_cache_key(provider, country_code, language_code, seed),
+                    f"serp:{provider}",
+                    per_seed.model_dump_json(),
+                    now_iso,
+                )
+            )
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.executemany(
+                """
+                INSERT INTO keyword_cache (cache_key, provider, payload_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                rows,
+            )
+            await db.commit()
+
+    async def merge_serp_into_run(
+        self, run_id: str, new_insights: SerpInsightsSummary
+    ) -> Optional[KeywordSearchOutput]:
+        run = await self.get_run(run_id)
+        if run is None:
+            return None
+        existing = run.serp_insights
+        merged = merge_serp_insights(
+            [existing, new_insights],
+            provider_name=new_insights.provider if new_insights.verified else existing.provider,
+            verified=existing.verified or new_insights.verified,
+        )
+        run.serp_insights = merged
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                "UPDATE research_runs SET output_json = ? WHERE run_id = ?",
+                (run.model_dump_json(), run_id),
+            )
+            await db.commit()
+        return run

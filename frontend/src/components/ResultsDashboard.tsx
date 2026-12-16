@@ -19,9 +19,12 @@ import type {
 import { getExportUrl } from "../api";
 import { Sparkline } from "./Sparkline";
 import { KeywordDrawer } from "./KeywordDrawer";
+import { SerpInsightsTab } from "./SerpInsightsTab";
 
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
+  serpConfigured: boolean;
+  activeSerpProvider: string;
   onUpdateKeyword: (
     keywordId: string,
     patch: {
@@ -30,6 +33,7 @@ interface ResultsDashboardProps {
       recommended_channel?: RecommendedChannel;
     }
   ) => Promise<void>;
+  onLookupSerp: (query: string) => Promise<void>;
   onNewResearch: () => void;
 }
 
@@ -76,9 +80,13 @@ function formatCpc(kw: KeywordOutputItem): string {
 
 export function ResultsDashboard({
   run,
+  serpConfigured,
+  activeSerpProvider,
   onUpdateKeyword,
+  onLookupSerp,
   onNewResearch,
 }: ResultsDashboardProps) {
+  const [activeTab, setActiveTab] = useState<"keywords" | "serp">("keywords");
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");
@@ -215,6 +223,58 @@ export function ResultsDashboard({
           ))}
         </div>
       )}
+
+      {/* Workspace Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("keywords")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "keywords"
+              ? "bg-slate-900 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>Keywords &amp; Clusters</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+              activeTab === "keywords" ? "bg-slate-700 text-white" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {run.keywords.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("serp")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "serp"
+              ? "bg-indigo-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>People Also Ask &amp; Search For</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] ${
+              activeTab === "serp" ? "bg-indigo-500 text-white" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {(run.serp_insights?.people_also_ask.length || 0) +
+              (run.serp_insights?.people_also_search_for.length || 0)}
+          </span>
+        </button>
+      </div>
+
+      {activeTab === "serp" ? (
+        <SerpInsightsTab
+          run={run}
+          serpConfigured={serpConfigured}
+          activeSerpProvider={activeSerpProvider}
+          onLookupQuery={onLookupSerp}
+        />
+      ) : (
+        <>
 
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -586,6 +646,8 @@ export function ResultsDashboard({
             setActiveKeyword((prev) => (prev ? { ...prev, ...patch } : null));
           }}
         />
+      )}
+        </>
       )}
     </div>
   );

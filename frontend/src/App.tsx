@@ -17,6 +17,7 @@ import {
   fetchProvidersStatus,
   fetchRunDetail,
   fetchSavedRuns,
+  lookupSerpForRun,
   pollResearchJob,
   startResearchJob,
   updateRunKeyword,
@@ -193,6 +194,25 @@ export function App() {
     }
   };
 
+  const handleLookupSerp = async (query: string) => {
+    if (!activeRun) return;
+    try {
+      const updated = await lookupSerpForRun(
+        activeRun.metadata.run_id,
+        query,
+        activeRun.localization.country_code,
+        activeRun.localization.language_code
+      );
+      setActiveRun(updated);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+        return;
+      }
+      throw err;
+    }
+  };
+
   if (!authChecked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
@@ -361,6 +381,20 @@ export function App() {
                   : "Unverified mode"}
               </span>
             </div>
+            <div className="flex items-center justify-between">
+              <span>Google SERP</span>
+              <span
+                className={`font-medium ${
+                  providersStatus?.serp?.verified_serp_available
+                    ? "text-emerald-400"
+                    : "text-amber-400"
+                }`}
+              >
+                {providersStatus?.serp?.verified_serp_available
+                  ? providersStatus.serp.active_provider
+                  : "Not configured"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -418,7 +452,10 @@ export function App() {
         {activeRun ? (
           <ResultsDashboard
             run={activeRun}
+            serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}
+            activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
             onUpdateKeyword={handleUpdateKeyword}
+            onLookupSerp={handleLookupSerp}
             onNewResearch={() => {
               setActiveRun(null);
               setErrorMessage(null);

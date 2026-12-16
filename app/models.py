@@ -273,6 +273,34 @@ class PipelineMetadata(BaseModel):
     provider_warnings: list[str] = Field(default_factory=list)
 
 
+class PeopleAlsoAskItem(BaseModel):
+    question: str
+    snippet: Optional[str] = None
+    title: Optional[str] = None
+    link: Optional[str] = None
+    source_query: str = ""
+
+
+class PeopleAlsoSearchForItem(BaseModel):
+    query: str
+    source_query: str = ""
+
+
+class SerpInsightsSummary(BaseModel):
+    provider: str = "none"
+    verified: bool = False
+    queried_seeds: list[str] = Field(default_factory=list)
+    people_also_ask: list[PeopleAlsoAskItem] = Field(default_factory=list)
+    people_also_search_for: list[PeopleAlsoSearchForItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SerpLookupRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=255)
+    country_code: Optional[str] = None
+    language_code: Optional[str] = None
+
+
 class KeywordSearchOutput(BaseModel):
     """Top-level structured JSON output for Keyword Research."""
 
@@ -283,6 +311,7 @@ class KeywordSearchOutput(BaseModel):
     clusters: list[LLMCluster]
     keywords: list[KeywordOutputItem]
     metadata: PipelineMetadata
+    serp_insights: SerpInsightsSummary = Field(default_factory=SerpInsightsSummary)
 
 
 class KeywordSelectionUpdate(BaseModel):

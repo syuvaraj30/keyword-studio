@@ -40,6 +40,11 @@ from app.pipeline import run_keyword_research
 from app.providers.dataforseo import DataForSEOProvider
 from app.providers.keywords_everywhere import KeywordsEverywhereProvider
 from app.providers.noop import NoMetricsProvider
+from app.providers.serp import (
+    DataForSEOSerpProvider,
+    SerpApiSerpProvider,
+    SerperSerpProvider,
+)
 from app.storage.db import DatabaseStore
 from app.storage.export import export_run_csv, export_run_json
 
@@ -633,6 +638,115 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(ok_status.status_code, 200)
             finally:
                 app.dependency_overrides.clear()
+
+    async def test_serp_providers_paa_and_pasf_with_cache(self) -> None:
+        def serper_handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.headers.get("X-API-KEY"), "serper-test-key")
+            return httpx.Response(
+                200,
+                json={
+                    "peopleAlsoAsk": [
+                        {
+                            "question": "How much do interior designers charge in Coimbatore?",
+                            "snippet": "Interior design fees in Coimbatore typically vary by scope.",
+                            "title": "Coimbatore Design Guide",
+                            "link": "https://example.com/guide",
+                        }
+                    ],
+                    "relatedSearches": [
+                        {"query": "top 10 interior designers in coimbatore"},
+                        {"query": "interior decorators in coimbatore with price"},
+                    ],
+                },
+            )
+
+        def serpapi_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "related_questions": [
+                        {"question": "What is modular kitchen cost in Coimbatore?", "snippet": "Varies by finish."}
+                    ],
+                    "related_searches": [{"query": "modular kitchen coimbatore"}],
+                },
+            )
+
+        def dfs_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "tasks": [
+                        {
+                            "status_code": 20000,
+                            "result": [
+                                {
+                                    "items": [
+                                        {
+                                            "type": "people_also_ask",
+                                            "items": [
+                                                {
+                                                    "title": "Who is the best interior designer in Coimbatore?",
+                                                    "expanded_element": [
+                                                        {
+                                                            "description": "Look for turnkey studios.",
+                                                            "title": "Design Tips",
+                                                            "url": "https://example.com/tips",
+                                                        }
+                                                    ],
+                                                }
+                                            ],
+                                        },
+                                        {
+                                            "type": "related_searches",
+                                            "items": ["luxury interior designers coimbatore"],
+                                        },
+                                    ]
+                                }
+                            ],
+                        }
+                    ]
+                },
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = DatabaseStore(str(Path(tmpdir) / "serp_test.db"))
+            await db.init()
+
+            async with httpx.AsyncClient(transport=httpx.MockTransport(serper_handler)) as client:
+                serper = SerperSerpProvider(api_key="serper-test-key", http_client=client)
+                output = await run_keyword_research(
+                    business_info=self._sample_input(google_ads_customer_id=None),
+                    llm_client=FakeLLMClient(),
+                    expander=FakeExpander(),
+                    metrics_provider=NoMetricsProvider(),
+                    serp_provider=serper,
+                    http_client=client,
+                    db_store=db,
+                )
+
+            self.assertTrue(output.serp_insights.verified)
+            self.assertEqual(output.serp_insights.provider, "serper")
+            self.assertEqual(len(output.serp_insights.people_also_ask), 1)
+            self.assertEqual(len(output.serp_insights.people_also_search_for), 2)
+
+            # Test SerpApi & DataForSEO adapters too
+            async with httpx.AsyncClient(transport=httpx.MockTransport(serpapi_handler)) as client:
+                serpapi = SerpApiSerpProvider(api_key="serpapi-key", http_client=client)
+                sa_res = await serpapi.fetch_serp_insights(["modular kitchen"], "IN", "en-IN")
+                self.assertEqual(sa_res.people_also_ask[0].question, "What is modular kitchen cost in Coimbatore?")
+                self.assertEqual(sa_res.people_also_search_for[0].query, "modular kitchen coimbatore")
+
+            async with httpx.AsyncClient(transport=httpx.MockTransport(dfs_handler)) as client:
+                dfs = DataForSEOSerpProvider(login="u", password="p", http_client=client)
+                dfs_res = await dfs.fetch_serp_insights(["interior designer"], "IN", "en-IN")
+                self.assertEqual(dfs_res.people_also_ask[0].question, "Who is the best interior designer in Coimbatore?")
+                self.assertEqual(dfs_res.people_also_search_for[0].query, "luxury interior designers coimbatore")
+
+                # Merging into saved run persists new PAA & PASF
+                merged_run = await db.merge_serp_into_run(str(output.metadata.run_id), dfs_res)
+                self.assertIsNotNone(merged_run)
+                self.assertEqual(len(merged_run.serp_insights.people_also_ask), 2)
+                self.assertEqual(len(merged_run.serp_insights.people_also_search_for), 3)
 
 
 if __name__ == "__main__":

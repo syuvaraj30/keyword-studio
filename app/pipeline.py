@@ -22,9 +22,15 @@ from app.models import (
     LocalizationSummary,
     PipelineMetadata,
     RawKeywordIdea,
+    SerpInsightsSummary,
 )
 from app.providers.base import KeywordMetricsProvider, deduplicate_and_select_top
 from app.providers.noop import NoMetricsProvider
+from app.providers.serp import (
+    NoSerpProvider,
+    SerpInsightsProvider,
+    merge_serp_insights,
+)
 from app.storage.db import DatabaseStore
 from app.validator import validate_and_ground_strategy
 
@@ -40,11 +46,58 @@ async def _notify(
         await callback(stage, progress, message)
 
 
+async def fetch_serp_with_cache(
+    queries: list[str],
+    country_code: str,
+    language_code: str,
+    serp_provider: Optional[SerpInsightsProvider] = None,
+    db_store: Optional[DatabaseStore] = None,
+) -> SerpInsightsSummary:
+    """Fetch live Google PAA & PASF insights with optional SQLite caching."""
+    provider: SerpInsightsProvider = serp_provider or NoSerpProvider()
+    provider_name = getattr(provider, "provider_name", "none")
+    cleaned = list(dict.fromkeys(" ".join(q.split()) for q in queries if q.strip()))
+    if not cleaned:
+        return SerpInsightsSummary(provider=provider_name, verified=(provider_name != "none"))
+
+    if provider_name == "none":
+        return await provider.fetch_serp_insights(cleaned, country_code, language_code)
+
+    cached_summaries: dict[str, SerpInsightsSummary] = {}
+    if db_store is not None:
+        cached_summaries = await db_store.get_cached_serp(
+            provider=provider_name,
+            country_code=country_code,
+            language_code=language_code,
+            queries=cleaned,
+        )
+
+    uncached = [q for q in cleaned if q.lower() not in cached_summaries]
+    parts: list[SerpInsightsSummary] = list(cached_summaries.values())
+    if uncached:
+        fresh = await provider.fetch_serp_insights(
+            queries=uncached,
+            country_code=country_code,
+            language_code=language_code,
+        )
+        parts.append(fresh)
+        if db_store is not None and fresh.verified:
+            await db_store.put_cached_serp(
+                provider=provider_name,
+                country_code=country_code,
+                language_code=language_code,
+                summary=fresh,
+            )
+
+    return merge_serp_insights(parts, provider_name=provider_name, verified=True)
+
+
 async def run_keyword_research(
     business_info: BusinessInfoInput,
     llm_client: LLMClient,
     expander: Optional[KeywordExpander] = None,
     metrics_provider: Optional[KeywordMetricsProvider] = None,
+    serp_provider: Optional[SerpInsightsProvider] = None,
     google_ads_access_token: Optional[str] = None,
     http_client: Optional[httpx.AsyncClient] = None,
     db_store: Optional[DatabaseStore] = None,
@@ -263,6 +316,24 @@ async def run_keyword_research(
         verified_count = sum(1 for kw in validation.validated_keywords if kw.metrics_verified)
         unverified_count = len(validation.validated_keywords) - verified_count
 
+        # Step E: Google SERP Insights ("People also ask" & "People also search for")
+        serp_queries = seed_keywords[: cfg.serp_max_seed_queries] or [business_info.business_name]
+        try:
+            serp_insights = await fetch_serp_with_cache(
+                queries=serp_queries,
+                country_code=business_info.location_country_code,
+                language_code=business_info.language_code,
+                serp_provider=serp_provider,
+                db_store=db_store,
+            )
+        except Exception as exc:
+            logger.warning("SERP insights fetch failed: %s", exc)
+            serp_insights = SerpInsightsSummary(
+                provider=getattr(serp_provider, "provider_name", "none"),
+                verified=False,
+                warnings=[f"Google SERP lookup failed: {exc}"],
+            )
+
         output = KeywordSearchOutput(
             client_id=business_info.client_id,
             business_name=business_info.business_name,
@@ -291,6 +362,7 @@ async def run_keyword_research(
                 cached_hits=len(cached_map),
                 provider_warnings=provider_warnings,
             ),
+            serp_insights=serp_insights,
         )
 
         if db_store is not None:

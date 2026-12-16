@@ -32,12 +32,21 @@ from app.models import (
     KeywordSelectionUpdate,
     ResearchJobStatus,
     RunSummaryItem,
+    SerpInsightsSummary,
+    SerpLookupRequest,
 )
-from app.pipeline import run_keyword_research
+from app.pipeline import fetch_serp_with_cache, run_keyword_research
 from app.providers.base import KeywordMetricsProvider
 from app.providers.dataforseo import DataForSEOProvider
 from app.providers.keywords_everywhere import KeywordsEverywhereProvider
 from app.providers.noop import NoMetricsProvider
+from app.providers.serp import (
+    DataForSEOSerpProvider,
+    NoSerpProvider,
+    SerpApiSerpProvider,
+    SerperSerpProvider,
+    SerpInsightsProvider,
+)
 from app.storage.db import DatabaseStore
 from app.storage.export import export_run_csv, export_run_json
 
@@ -206,18 +215,47 @@ def resolve_metrics_provider(
     return NoMetricsProvider()
 
 
+def resolve_serp_provider(
+    settings: Settings,
+    http_client: httpx.AsyncClient,
+) -> SerpInsightsProvider:
+    selected = settings.resolve_serp_provider()
+    if selected == "serper" and settings.serper_api_key:
+        return SerperSerpProvider(
+            api_key=settings.serper_api_key,
+            http_client=http_client,
+            settings=settings,
+        )
+    if selected == "serpapi" and settings.serpapi_api_key:
+        return SerpApiSerpProvider(
+            api_key=settings.serpapi_api_key,
+            http_client=http_client,
+            settings=settings,
+        )
+    if selected == "dataforseo" and settings.dataforseo_login and settings.dataforseo_password:
+        return DataForSEOSerpProvider(
+            login=settings.dataforseo_login,
+            password=settings.dataforseo_password,
+            http_client=http_client,
+            settings=settings,
+        )
+    return NoSerpProvider()
+
+
 @app.get("/health")
 async def health_check(settings: Settings = Depends(get_settings)) -> dict[str, object]:
     return {
         "status": "ok",
         "gemini_configured": bool(settings.gemini_api_key),
         "metrics_provider": settings.resolve_metrics_provider(),
+        "serp_provider": settings.resolve_serp_provider(),
     }
 
 
 @app.get("/api/v1/providers/status")
 async def get_providers_status(settings: Settings = Depends(get_settings)) -> dict[str, object]:
     active_provider = settings.resolve_metrics_provider()
+    active_serp = settings.resolve_serp_provider()
     return {
         "gemini": {
             "configured": bool(settings.gemini_api_key),
@@ -231,6 +269,15 @@ async def get_providers_status(settings: Settings = Depends(get_settings)) -> di
             "available_providers": {
                 "dataforseo": bool(settings.dataforseo_login and settings.dataforseo_password),
                 "keywords_everywhere": bool(settings.keywords_everywhere_api_key),
+            },
+        },
+        "serp": {
+            "active_provider": active_serp,
+            "verified_serp_available": active_serp != "none",
+            "available_providers": {
+                "serper": bool(settings.serper_api_key),
+                "serpapi": bool(settings.serpapi_api_key),
+                "dataforseo": bool(settings.dataforseo_login and settings.dataforseo_password),
             },
         },
     }
@@ -252,12 +299,14 @@ async def create_keyword_research(
         http_client=http_client,
         override=payload.metrics_provider_override,
     )
+    serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
     try:
         return await run_keyword_research(
             business_info=payload,
             llm_client=llm_client,
             expander=expander,
             metrics_provider=metrics_provider if not access_token else None,
+            serp_provider=serp_provider,
             google_ads_access_token=access_token,
             http_client=http_client,
             db_store=db_store,
@@ -324,6 +373,7 @@ async def create_research_job(
         http_client=http_client,
         override=payload.metrics_provider_override,
     )
+    serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
 
     async def _on_progress(stage: str, progress: int, message: str) -> None:
         current = jobs[job_id]
@@ -340,6 +390,7 @@ async def create_research_job(
                 llm_client=llm_client,
                 expander=expander,
                 metrics_provider=metrics_provider,
+                serp_provider=serp_provider,
                 http_client=http_client,
                 db_store=db_store,
                 top_n=top_n,
@@ -418,6 +469,64 @@ async def delete_research_run(
     if not deleted:
         raise HTTPException(status_code=404, detail="Research run not found.")
     return {"deleted": True}
+
+
+@app.post("/api/v1/research/runs/{run_id}/serp-lookup", response_model=KeywordSearchOutput)
+async def lookup_serp_for_run(
+    run_id: UUID,
+    payload: SerpLookupRequest,
+    http_client: httpx.AsyncClient = Depends(get_http_client),
+    db_store: DatabaseStore = Depends(get_db_store),
+    settings: Settings = Depends(get_settings),
+) -> KeywordSearchOutput:
+    run = await db_store.get_run(str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+
+    serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
+    country = (payload.country_code or run.localization.country_code or "US").upper()
+    language = payload.language_code or run.localization.language_code or "en-US"
+    try:
+        insights = await fetch_serp_with_cache(
+            queries=[payload.query],
+            country_code=country,
+            language_code=language,
+            serp_provider=serp_provider,
+            db_store=db_store,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"SERP provider HTTP error ({exc.response.status_code}): {exc.response.text[:300]}",
+        ) from exc
+
+    updated = await db_store.merge_serp_into_run(str(run_id), insights)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    return updated
+
+
+@app.post("/api/v1/serp/insights", response_model=SerpInsightsSummary)
+async def fetch_standalone_serp_insights(
+    payload: SerpLookupRequest,
+    http_client: httpx.AsyncClient = Depends(get_http_client),
+    db_store: DatabaseStore = Depends(get_db_store),
+    settings: Settings = Depends(get_settings),
+) -> SerpInsightsSummary:
+    serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
+    try:
+        return await fetch_serp_with_cache(
+            queries=[payload.query],
+            country_code=(payload.country_code or "US").upper(),
+            language_code=payload.language_code or "en-US",
+            serp_provider=serp_provider,
+            db_store=db_store,
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"SERP provider HTTP error ({exc.response.status_code}): {exc.response.text[:300]}",
+        ) from exc
 
 
 @app.get("/api/v1/research/runs/{run_id}/export")

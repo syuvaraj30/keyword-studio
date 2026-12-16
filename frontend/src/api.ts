@@ -133,3 +133,19 @@ export function getExportUrl(runId: string, format: "csv" | "json"): string {
   const base = `/api/v1/research/runs/${runId}/export?format=${format}`;
   return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
 }
+
+export function lookupSerpForRun(
+  runId: string,
+  query: string,
+  countryCode?: string,
+  languageCode?: string
+): Promise<KeywordSearchOutput> {
+  return apiJson<KeywordSearchOutput>(`/api/v1/research/runs/${runId}/serp-lookup`, {
+    method: "POST",
+    body: JSON.stringify({
+      query,
+      country_code: countryCode,
+      language_code: languageCode,
+    }),
+  });
+}

@@ -19,6 +19,10 @@ services:
         value: gemini-3.5-flash-lite
       - key: METRICS_PROVIDER
         value: auto
+      - key: SERP_PROVIDER
+        value: auto
+      - key: SERPER_API_KEY
+        sync: false
       - key: DATABASE_URL
         value: /data/keyword_research.db
       - key: CORS_ORIGINS

@@ -83,6 +83,28 @@ export interface PipelineMetadata {
   provider_warnings: string[];
 }
 
+export interface PeopleAlsoAskItem {
+  question: string;
+  snippet: string | null;
+  title: string | null;
+  link: string | null;
+  source_query: string;
+}
+
+export interface PeopleAlsoSearchForItem {
+  query: string;
+  source_query: string;
+}
+
+export interface SerpInsightsSummary {
+  provider: string;
+  verified: boolean;
+  queried_seeds: string[];
+  people_also_ask: PeopleAlsoAskItem[];
+  people_also_search_for: PeopleAlsoSearchForItem[];
+  warnings: string[];
+}
+
 export interface KeywordSearchOutput {
   client_id: string | null;
   business_name: string;
@@ -91,6 +113,7 @@ export interface KeywordSearchOutput {
   clusters: LLMCluster[];
   keywords: KeywordOutputItem[];
   metadata: PipelineMetadata;
+  serp_insights?: SerpInsightsSummary;
 }
 
 export interface ResearchJobStatus {
@@ -132,6 +155,15 @@ export interface ProvidersStatus {
     available_providers: {
       dataforseo: boolean;
       keywords_everywhere: boolean;
+    };
+  };
+  serp?: {
+    active_provider: string;
+    verified_serp_available: boolean;
+    available_providers: {
+      serper: boolean;
+      serpapi: boolean;
+      dataforseo: boolean;
     };
   };
 }
