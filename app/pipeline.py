@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Awaitable, Callable, Optional
 
@@ -62,15 +63,6 @@ async def fetch_serp_with_cache(
     if not cleaned:
         return SerpInsightsSummary(provider=provider_name, verified=(provider_name != "none"))
 
-    autocomplete: list[str] = []
-    if http_client is not None and provider_name != "none":
-        autocomplete = await fetch_google_autocomplete(
-            http_client=http_client,
-            queries=cleaned,
-            country_code=country_code,
-            language_code=language_code,
-        )
-
     if provider_name == "none":
         return await provider.fetch_serp_insights(cleaned, country_code, language_code)
 
@@ -85,11 +77,29 @@ async def fetch_serp_with_cache(
 
     uncached = [q for q in cleaned if q.lower() not in cached_summaries]
     parts: list[SerpInsightsSummary] = list(cached_summaries.values())
-    if uncached:
-        fresh = await provider.fetch_serp_insights(
-            queries=uncached,
+
+    async def _empty_ac() -> list[str]:
+        return []
+
+    ac_task = (
+        fetch_google_autocomplete(
+            http_client=http_client,
+            queries=cleaned,
             country_code=country_code,
             language_code=language_code,
+        )
+        if http_client is not None
+        else _empty_ac()
+    )
+
+    if uncached:
+        fresh, autocomplete = await asyncio.gather(
+            provider.fetch_serp_insights(
+                queries=uncached,
+                country_code=country_code,
+                language_code=language_code,
+            ),
+            ac_task,
         )
         parts.append(fresh)
         if db_store is not None and fresh.verified:
@@ -99,6 +109,8 @@ async def fetch_serp_with_cache(
                 language_code=language_code,
                 summary=fresh,
             )
+    else:
+        autocomplete = await ac_task
 
     merged = merge_serp_insights(parts, provider_name=provider_name, verified=True)
     if autocomplete:
@@ -333,6 +345,12 @@ async def run_keyword_research(
         unverified_count = len(validation.validated_keywords) - verified_count
 
         # Step E: Google SERP Insights ("People also ask" & "People also search for")
+        await _notify(
+            progress_callback,
+            "serp",
+            95,
+            "Pulling live Google People Also Ask & Related Searches...",
+        )
         brand_lower = business_info.business_name.strip().lower()
         non_brand_seeds = [s for s in seed_keywords if brand_lower not in s.lower()]
         question_or_topic_kw = [

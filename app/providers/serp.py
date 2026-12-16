@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Optional, Protocol
 
@@ -97,34 +98,38 @@ async def fetch_google_autocomplete(
     language_code: str,
     max_results: int = 24,
 ) -> list[str]:
-    """Fetch real Google Autocomplete suggestions (free, no API key required)."""
+    """Fetch real Google Autocomplete suggestions concurrently with a short timeout."""
     gl = country_code.strip().lower() or "us"
     hl = primary_language_subtag(language_code)
-    suggestions: list[str] = []
-    seen: set[str] = set()
+    cleaned_queries = [q for q in (" ".join(raw.split()) for raw in queries[:3]) if q]
+    if not cleaned_queries:
+        return []
 
-    for q in queries[:3]:
-        cleaned = " ".join(q.split())
-        if not cleaned:
-            continue
+    async def _fetch_one(q: str) -> list[str]:
         try:
             resp = await http_client.get(
                 "https://suggestqueries.google.com/complete/search",
-                params={"client": "firefox", "q": cleaned, "gl": gl, "hl": hl},
+                params={"client": "firefox", "q": q, "gl": gl, "hl": hl},
+                timeout=3.5,
             )
             resp.raise_for_status()
             payload = resp.json()
             if isinstance(payload, list) and len(payload) > 1 and isinstance(payload[1], list):
-                for item in payload[1]:
-                    if isinstance(item, str):
-                        s = " ".join(item.split())
-                        if s and s.lower() not in seen:
-                            seen.add(s.lower())
-                            suggestions.append(s)
-                            if len(suggestions) >= max_results:
-                                return suggestions
+                return [" ".join(item.split()) for item in payload[1] if isinstance(item, str) and item.strip()]
         except Exception as exc:
-            logger.debug("Google Autocomplete lookup failed for %r: %s", cleaned, exc)
+            logger.debug("Google Autocomplete lookup failed for %r: %s", q, exc)
+        return []
+
+    batches = await asyncio.gather(*(_fetch_one(q) for q in cleaned_queries))
+    suggestions: list[str] = []
+    seen: set[str] = set()
+    for batch in batches:
+        for s in batch:
+            if s.lower() not in seen:
+                seen.add(s.lower())
+                suggestions.append(s)
+                if len(suggestions) >= max_results:
+                    return suggestions
     return suggestions
 
 
@@ -187,12 +192,12 @@ class SerperSerpProvider:
         gl = country_code.strip().lower() or "us"
         hl = primary_language_subtag(language_code)
 
-        summaries: list[SerpInsightsSummary] = []
-        for q in cleaned:
+        async def _query_one(q: str) -> SerpInsightsSummary:
             resp = await self.http_client.post(
                 url,
                 json={"q": q, "gl": gl, "hl": hl, "num": 10},
                 headers=headers,
+                timeout=12.0,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -226,17 +231,16 @@ class SerperSerpProvider:
                     f"(gl={gl}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
                 )
 
-            summaries.append(
-                SerpInsightsSummary(
-                    provider=self.provider_name,
-                    verified=True,
-                    queried_seeds=[q],
-                    people_also_ask=paa,
-                    people_also_search_for=pasf,
-                    warnings=query_warnings,
-                )
+            return SerpInsightsSummary(
+                provider=self.provider_name,
+                verified=True,
+                queried_seeds=[q],
+                people_also_ask=paa,
+                people_also_search_for=pasf,
+                warnings=query_warnings,
             )
 
+        summaries = list(await asyncio.gather(*(_query_one(q) for q in cleaned)))
         return merge_serp_insights(summaries, provider_name=self.provider_name, verified=True)
 
 
