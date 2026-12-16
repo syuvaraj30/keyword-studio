@@ -15,7 +15,7 @@ interface SerpInsightsTabProps {
   run: KeywordSearchOutput;
   serpConfigured: boolean;
   activeSerpProvider: string;
-  onLookupQuery: (query: string) => Promise<void>;
+  onLookupQuery: (query: string, countryOverride?: string) => Promise<void>;
 }
 
 export function SerpInsightsTab({
@@ -32,6 +32,7 @@ export function SerpInsightsTab({
   const [queryInput, setQueryInput] = useState(
     run.localization.seed_keywords[0] || run.keywords[0]?.keyword_text || ""
   );
+  const [serpCountry, setSerpCountry] = useState(run.localization.country_code || "US");
   const [filterText, setFilterText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -85,7 +86,7 @@ export function SerpInsightsTab({
     setIsLoading(true);
     setLookupError(null);
     try {
-      await onLookupQuery(trimmed);
+      await onLookupQuery(trimmed, serpCountry);
     } catch (err) {
       setLookupError(err instanceof Error ? err.message : "Failed to pull SERP data");
     } finally {
@@ -172,6 +173,19 @@ export function SerpInsightsTab({
               className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
+          <select
+            value={serpCountry}
+            onChange={(e) => setSerpCountry(e.target.value)}
+            aria-label="SERP country"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+          >
+            <option value="IN">IN (India)</option>
+            <option value="US">US (United States)</option>
+            <option value="GB">GB (UK)</option>
+            <option value="CA">CA (Canada)</option>
+            <option value="AU">AU (Australia)</option>
+            <option value="GLOBAL">Global</option>
+          </select>
           <button
             type="submit"
             disabled={isLoading || !queryInput.trim()}

@@ -17,6 +17,7 @@ import {
   fetchProvidersStatus,
   fetchRunDetail,
   fetchSavedRuns,
+  fetchStandaloneSerp,
   lookupSerpForRun,
   pollResearchJob,
   startResearchJob,
@@ -194,19 +195,65 @@ export function App() {
     }
   };
 
-  const handleLookupSerp = async (query: string) => {
+  const handleLookupSerp = async (query: string, countryOverride?: string) => {
     if (!activeRun) return;
+    const country = countryOverride || activeRun.localization.country_code;
     try {
       const updated = await lookupSerpForRun(
         activeRun.metadata.run_id,
         query,
-        activeRun.localization.country_code,
+        country,
         activeRun.localization.language_code
       );
       setActiveRun(updated);
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         setAuthLocked(true);
+        return;
+      }
+      // If run was cleared from ephemeral storage on restart, fall back to standalone SERP endpoint
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.toLowerCase().includes("not found")) {
+        const standalone = await fetchStandaloneSerp(
+          query,
+          country,
+          activeRun.localization.language_code
+        );
+        setActiveRun((prev) => {
+          if (!prev) return prev;
+          const existing = prev.serp_insights;
+          const seenQ = new Set((existing?.people_also_ask || []).map((p) => p.question.toLowerCase()));
+          const seenR = new Set((existing?.people_also_search_for || []).map((r) => r.query.toLowerCase()));
+          const mergedPaa = [
+            ...(existing?.people_also_ask || []),
+            ...standalone.people_also_ask.filter((p) => !seenQ.has(p.question.toLowerCase())),
+          ];
+          const mergedPasf = [
+            ...(existing?.people_also_search_for || []),
+            ...standalone.people_also_search_for.filter((r) => !seenR.has(r.query.toLowerCase())),
+          ];
+          const mergedSeeds = Array.from(
+            new Set([...(existing?.queried_seeds || []), ...standalone.queried_seeds])
+          );
+          const mergedAc = Array.from(
+            new Set([
+              ...(existing?.autocomplete_suggestions || []),
+              ...(standalone.autocomplete_suggestions || []),
+            ])
+          );
+          return {
+            ...prev,
+            serp_insights: {
+              provider: standalone.provider,
+              verified: Boolean(existing?.verified || standalone.verified),
+              queried_seeds: mergedSeeds,
+              people_also_ask: mergedPaa,
+              people_also_search_for: mergedPasf,
+              autocomplete_suggestions: mergedAc,
+              warnings: standalone.warnings,
+            },
+          };
+        });
         return;
       }
       throw err;

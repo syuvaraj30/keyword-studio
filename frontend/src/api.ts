@@ -149,3 +149,18 @@ export function lookupSerpForRun(
     }),
   });
 }
+
+export function fetchStandaloneSerp(
+  query: string,
+  countryCode?: string,
+  languageCode?: string
+): Promise<import("./types").SerpInsightsSummary> {
+  return apiJson<import("./types").SerpInsightsSummary>("/api/v1/serp/insights", {
+    method: "POST",
+    body: JSON.stringify({
+      query,
+      country_code: countryCode,
+      language_code: languageCode,
+    }),
+  });
+}

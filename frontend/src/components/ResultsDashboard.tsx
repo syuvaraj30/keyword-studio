@@ -33,7 +33,7 @@ interface ResultsDashboardProps {
       recommended_channel?: RecommendedChannel;
     }
   ) => Promise<void>;
-  onLookupSerp: (query: string) => Promise<void>;
+  onLookupSerp: (query: string, countryOverride?: string) => Promise<void>;
   onNewResearch: () => void;
 }
 

@@ -367,11 +367,21 @@ async def run_keyword_research(
             for kw in validation.validated_keywords
             if brand_lower not in kw.keyword_text.lower()
         ]
+        core_topic = (
+            business_info.services[0]
+            if business_info.services
+            else (
+                business_info.industry
+                if business_info.industry.strip().lower() not in {"general business", "general", "other"}
+                else (non_brand_seeds[0] if non_brand_seeds else business_info.business_name)
+            )
+        )
+        cost_probe = f"how much does {core_topic} cost"
         serp_candidates = list(
             dict.fromkeys(
                 [
-                    *non_brand_seeds[:2],
-                    *question_or_topic_kw[:2],
+                    *non_brand_seeds[:1],
+                    *(question_or_topic_kw[:1] or [cost_probe]),
                     *broad_non_brand[:2],
                     *seed_keywords[:2],
                 ]

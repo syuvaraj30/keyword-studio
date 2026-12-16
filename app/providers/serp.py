@@ -189,13 +189,16 @@ class SerperSerpProvider:
             "X-API-KEY": self.api_key,
             "Content-Type": "application/json",
         }
-        gl = country_code.strip().lower() or "us"
+        gl = country_code.strip().lower()
         hl = primary_language_subtag(language_code)
 
         async def _query_one(q: str) -> SerpInsightsSummary:
+            body: dict[str, Any] = {"q": q, "hl": hl}
+            if gl and gl != "global":
+                body["gl"] = gl
             resp = await self.http_client.post(
                 url,
-                json={"q": q, "gl": gl, "hl": hl, "num": 10},
+                json=body,
                 headers=headers,
                 timeout=12.0,
             )
@@ -228,7 +231,7 @@ class SerperSerpProvider:
                 organic_count = len(data.get("organic") or [])
                 query_warnings.append(
                     f"Serper returned 0 PAA and 0 relatedSearches for '{q}' "
-                    f"(gl={gl}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
+                    f"(gl={gl or 'default'}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
                 )
 
             return SerpInsightsSummary(
