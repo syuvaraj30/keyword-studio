@@ -37,12 +37,25 @@ export function SerpInsightsTab({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const quickChips = useMemo(() => {
+    const brand = run.business_name.trim().toLowerCase();
+    const informative = run.keywords
+      .filter(
+        (k) =>
+          !k.keyword_text.toLowerCase().includes(brand) &&
+          (k.search_intent === "informational" || k.search_intent === "commercial")
+      )
+      .slice(0, 4)
+      .map((k) => k.keyword_text);
+    const nonBrandSeeds = run.localization.seed_keywords.filter(
+      (s) => !s.toLowerCase().includes(brand)
+    );
     const raw = [
-      ...run.localization.seed_keywords.slice(0, 4),
+      ...informative,
+      ...nonBrandSeeds.slice(0, 3),
       ...run.keywords.slice(0, 4).map((k) => k.keyword_text),
     ];
     return Array.from(new Set(raw)).slice(0, 6);
-  }, [run.localization.seed_keywords, run.keywords]);
+  }, [run.business_name, run.localization.seed_keywords, run.keywords]);
 
   const filteredPaa = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -265,7 +278,13 @@ export function SerpInsightsTab({
             ))}
             {filteredPaa.length === 0 && (
               <div className="px-4 py-10 text-center text-xs text-slate-500">
-                No &ldquo;People also ask&rdquo; questions captured yet.
+                <p>No &ldquo;People also ask&rdquo; questions captured yet.</p>
+                {insights?.verified && (
+                  <p className="mt-1 text-slate-400">
+                    Google does not show PAA boxes for every local or brand phrase. Try clicking a
+                    question/cost chip above or typing a broader query (e.g., &ldquo;interior design cost&rdquo;).
+                  </p>
+                )}
               </div>
             )}
           </div>

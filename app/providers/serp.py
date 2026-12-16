@@ -149,7 +149,9 @@ class SerperSerpProvider:
             )
             resp.raise_for_status()
             data = resp.json()
+            logger.info("Serper response keys for %r (gl=%s, hl=%s): %s", q, gl, hl, list(data.keys()))
 
+            raw_paa = data.get("peopleAlsoAsk") or data.get("relatedQuestions") or []
             paa = [
                 PeopleAlsoAskItem(
                     question=(item.get("question") or "").strip(),
@@ -158,17 +160,16 @@ class SerperSerpProvider:
                     link=item.get("link"),
                     source_query=q,
                 )
-                for item in data.get("peopleAlsoAsk", [])
+                for item in raw_paa
                 if isinstance(item, dict) and (item.get("question") or "").strip()
             ]
-            pasf = [
-                PeopleAlsoSearchForItem(
-                    query=(item.get("query") or "").strip(),
-                    source_query=q,
-                )
-                for item in data.get("relatedSearches", [])
-                if isinstance(item, dict) and (item.get("query") or "").strip()
-            ]
+
+            raw_pasf = data.get("relatedSearches") or data.get("peopleAlsoSearchFor") or []
+            pasf: list[PeopleAlsoSearchForItem] = []
+            for item in raw_pasf:
+                rel_q = item.strip() if isinstance(item, str) else ((item.get("query") or item.get("title") or "").strip() if isinstance(item, dict) else "")
+                if rel_q:
+                    pasf.append(PeopleAlsoSearchForItem(query=rel_q, source_query=q))
             summaries.append(
                 SerpInsightsSummary(
                     provider=self.provider_name,

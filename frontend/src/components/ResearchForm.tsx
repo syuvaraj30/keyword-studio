@@ -325,11 +325,24 @@ export function ResearchForm({
           </div>
         </div>
 
-        <div className="flex justify-end pt-2">
+        <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-xs">
+            {activeJob && (activeJob.status === "queued" || activeJob.status === "running") && (
+              <span className="inline-flex items-center gap-2 font-medium text-indigo-700">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-600" />
+                {activeJob.message || "Running..."} ({activeJob.progress}%)
+              </span>
+            )}
+            {errorMessage && (
+              <span className="font-medium text-rose-700">
+                Error: {errorMessage}
+              </span>
+            )}
+          </div>
           <button
             type="submit"
             disabled={isSubmitting}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Sparkles className="h-4 w-4" />
             {isSubmitting ? "Running Research..." : "Generate Keywords & Strategy"}

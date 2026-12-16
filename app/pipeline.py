@@ -317,7 +317,33 @@ async def run_keyword_research(
         unverified_count = len(validation.validated_keywords) - verified_count
 
         # Step E: Google SERP Insights ("People also ask" & "People also search for")
-        serp_queries = seed_keywords[: cfg.serp_max_seed_queries] or [business_info.business_name]
+        brand_lower = business_info.business_name.strip().lower()
+        non_brand_seeds = [s for s in seed_keywords if brand_lower not in s.lower()]
+        question_or_topic_kw = [
+            kw.keyword_text
+            for kw in validation.validated_keywords
+            if brand_lower not in kw.keyword_text.lower()
+            and any(
+                w in kw.keyword_text.lower()
+                for w in ("cost", "price", "how", "what", "best", "ideas", "types", "vs", "guide")
+            )
+        ]
+        broad_non_brand = [
+            kw.keyword_text
+            for kw in validation.validated_keywords
+            if brand_lower not in kw.keyword_text.lower()
+        ]
+        serp_candidates = list(
+            dict.fromkeys(
+                [
+                    *non_brand_seeds[:2],
+                    *question_or_topic_kw[:2],
+                    *broad_non_brand[:2],
+                    *seed_keywords[:2],
+                ]
+            )
+        )
+        serp_queries = serp_candidates[: cfg.serp_max_seed_queries] or [business_info.business_name]
         try:
             serp_insights = await fetch_serp_with_cache(
                 queries=serp_queries,

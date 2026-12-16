@@ -317,16 +317,21 @@ class DatabaseStore:
         now_iso = datetime.now(timezone.utc).isoformat()
         rows = []
         for seed in summary.queried_seeds:
+            seed_paa = [
+                p for p in summary.people_also_ask if p.source_query.lower() == seed.lower()
+            ]
+            seed_pasf = [
+                r for r in summary.people_also_search_for if r.source_query.lower() == seed.lower()
+            ]
+            # Do not cache empty responses so users can retry or refresh
+            if not seed_paa and not seed_pasf:
+                continue
             per_seed = SerpInsightsSummary(
                 provider=summary.provider,
                 verified=True,
                 queried_seeds=[seed],
-                people_also_ask=[
-                    p for p in summary.people_also_ask if p.source_query.lower() == seed.lower()
-                ],
-                people_also_search_for=[
-                    r for r in summary.people_also_search_for if r.source_query.lower() == seed.lower()
-                ],
+                people_also_ask=seed_paa,
+                people_also_search_for=seed_pasf,
                 warnings=summary.warnings,
             )
             rows.append(
@@ -337,6 +342,8 @@ class DatabaseStore:
                     now_iso,
                 )
             )
+        if not rows:
+            return
         async with aiosqlite.connect(self.db_path) as db:
             await db.executemany(
                 """
