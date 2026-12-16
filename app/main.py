@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -34,6 +34,10 @@ from app.models import (
     RunSummaryItem,
     SerpInsightsSummary,
     SerpLookupRequest,
+    WebsiteBuildInput,
+    WebsiteBuildOutput,
+    WebsitePageType,
+    WebsiteSummaryItem,
 )
 from app.pipeline import fetch_serp_with_cache, run_keyword_research
 from app.providers.base import KeywordMetricsProvider
@@ -49,6 +53,9 @@ from app.providers.serp import (
 )
 from app.storage.db import DatabaseStore
 from app.storage.export import export_run_csv, export_run_json
+from app.website_builder.generator import GeminiWebsiteGenerator, WebsitePageGenerator
+from app.website_builder.pipeline import build_website
+from app.website_builder.renderer import export_website_zip
 
 logger = logging.getLogger(__name__)
 
@@ -190,6 +197,21 @@ def get_expander(
     gemini_client: GeminiKeywordClient = Depends(get_gemini_client),
 ) -> KeywordExpander:
     return gemini_client
+
+
+def get_website_generator(
+    settings: Settings = Depends(get_settings),
+) -> WebsitePageGenerator:
+    if not settings.gemini_api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="GEMINI_API_KEY is not configured. Set it in .env or environment variables.",
+        )
+    return GeminiWebsiteGenerator(
+        api_key=settings.gemini_api_key,
+        settings=settings,
+        primary_model=settings.gemini_website_model,
+    )
 
 
 def resolve_metrics_provider(
@@ -556,6 +578,147 @@ async def export_research_run(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}_keywords.csv"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Website Creation (CUSTOM_BUILDER) API & Live Serving Routes
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/v1/websites/generate", response_model=WebsiteBuildOutput)
+async def generate_website(
+    payload: WebsiteBuildInput,
+    generator: WebsitePageGenerator = Depends(get_website_generator),
+    db_store: DatabaseStore = Depends(get_db_store),
+    settings: Settings = Depends(get_settings),
+) -> WebsiteBuildOutput:
+    try:
+        return await build_website(
+            payload=payload,
+            generator=generator,
+            db_store=db_store,
+            settings=settings,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Stage 2 website generation failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/websites", response_model=list[WebsiteSummaryItem])
+async def list_generated_websites(
+    run_id: Optional[UUID] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> list[WebsiteSummaryItem]:
+    return await db_store.list_websites(
+        run_id=str(run_id) if run_id else None,
+        limit=limit,
+    )
+
+
+@app.get("/api/v1/websites/{website_id}", response_model=WebsiteBuildOutput)
+async def get_generated_website(
+    website_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> WebsiteBuildOutput:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    return website
+
+
+@app.delete("/api/v1/websites/{website_id}")
+async def delete_generated_website(
+    website_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> dict[str, bool]:
+    deleted = await db_store.delete_website(str(website_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    return {"deleted": True}
+
+
+@app.get("/api/v1/websites/{website_id}/export")
+async def export_generated_website_zip(
+    website_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    zip_bytes = export_website_zip(website)
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in website.business_name.lower())[:40]
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_website.zip"'},
+    )
+
+
+@app.get("/sites/{website_id}", include_in_schema=False)
+@app.get("/sites/{website_id}/", include_in_schema=False)
+async def serve_published_home(
+    website_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> HTMLResponse:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    home = next((p for p in website.pages if p.page_type == WebsitePageType.HOME), None)
+    if home is None:
+        raise HTTPException(status_code=404, detail="Home page not found.")
+    return HTMLResponse(content=home.full_html)
+
+
+@app.get("/sites/{website_id}/services/{service_slug}", include_in_schema=False)
+async def serve_published_service_page(
+    website_id: UUID,
+    service_slug: str,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> HTMLResponse:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    page = next(
+        (
+            p
+            for p in website.pages
+            if p.page_type == WebsitePageType.SERVICE and p.slug == service_slug
+        ),
+        None,
+    )
+    if page is None:
+        raise HTTPException(status_code=404, detail="Service page not found.")
+    return HTMLResponse(content=page.full_html)
+
+
+@app.get("/sites/{website_id}/{page_slug}", include_in_schema=False)
+async def serve_published_page(
+    website_id: UUID,
+    page_slug: str,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> HTMLResponse:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    if page_slug in {"index", "index.html"}:
+        page = next((p for p in website.pages if p.page_type == WebsitePageType.HOME), None)
+    else:
+        page = next(
+            (
+                p
+                for p in website.pages
+                if p.slug == page_slug and p.page_type != WebsitePageType.SERVICE
+            ),
+            None,
+        )
+    if page is None:
+        raise HTTPException(status_code=404, detail="Page not found.")
+    return HTMLResponse(content=page.full_html)
 
 
 # Serve built React dashboard if present

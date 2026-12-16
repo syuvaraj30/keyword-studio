@@ -166,8 +166,12 @@ class GeminiKeywordClient:
         self.settings = settings or Settings()
         self.client = genai.Client(
             api_key=api_key,
-            http_options={"timeout": int(self.settings.request_timeout_seconds * 1000)},
+            http_options={
+                "timeout": int(self.settings.request_timeout_seconds * 1000),
+                "retry_options": {"attempts": 1},
+            },
         )
+        self.last_used_model: str = self.settings.gemini_model
 
     def _model_candidates(self, primary_model: str) -> list[str]:
         candidates = [primary_model, *self.settings.gemini_fallback_models]
@@ -186,7 +190,7 @@ class GeminiKeywordClient:
         last_exc: Optional[Exception] = None
         for model_name in self._model_candidates(primary_model):
             try:
-                return await self.client.aio.interactions.create(
+                res = await self.client.aio.interactions.create(
                     model=model_name,
                     input=input_text,
                     system_instruction=system_instruction,
@@ -199,6 +203,8 @@ class GeminiKeywordClient:
                     tools=tools,
                     store=False,
                 )
+                self.last_used_model = model_name
+                return res
             except Exception as exc:
                 last_exc = exc
                 err_str = str(exc)
@@ -210,7 +216,7 @@ class GeminiKeywordClient:
                         exc,
                     )
                     try:
-                        return await self.client.aio.interactions.create(
+                        res = await self.client.aio.interactions.create(
                             model=model_name,
                             input=input_text,
                             system_instruction=system_instruction,
@@ -222,6 +228,8 @@ class GeminiKeywordClient:
                             },
                             store=False,
                         )
+                        self.last_used_model = model_name
+                        return res
                     except Exception as no_tool_exc:
                         last_exc = no_tool_exc
                         err_str = str(no_tool_exc)

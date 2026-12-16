@@ -346,3 +346,119 @@ class RunSummaryItem(BaseModel):
     metrics_provider: str
     metrics_verified: bool
     created_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Website Creation (CUSTOM_BUILDER) Models
+# ---------------------------------------------------------------------------
+
+
+class WebsitePageType(str, Enum):
+    HOME = "HOME"
+    SERVICE = "SERVICE"
+    ABOUT = "ABOUT"
+    CONTACT = "CONTACT"
+    PRIVACY_POLICY = "PRIVACY_POLICY"
+
+
+class WebsiteKeywordInput(BaseModel):
+    keyword_id: Optional[UUID] = None
+    keyword_text: str = Field(..., min_length=1)
+    keyword_cluster: str = Field(..., min_length=1)
+    search_intent: SearchIntent = SearchIntent.COMMERCIAL
+    recommended_channel: RecommendedChannel = RecommendedChannel.SEO_SERVICE_PAGE
+    is_selected: bool = True
+
+
+class WebsiteBuildInput(BaseModel):
+    """Stage 2 input payload: either linked to a Stage 1 run_id or standalone Stage 0 + 1 data."""
+
+    run_id: Optional[UUID] = Field(
+        default=None,
+        description="Optional Stage 1 run_id to auto-load business profile and selected keywords.",
+    )
+    client_id: Optional[UUID] = None
+    agency_id: Optional[UUID] = None
+    business_name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    business_description: Optional[str] = None
+    services: list[str] = Field(default_factory=list)
+    location_city_region: Optional[str] = None
+    target_audience: Optional[Union[str, dict[str, Any], list[Any]]] = None
+    client_phone: str = Field(default="+1-555-010-0000", min_length=3, max_length=64)
+    language_code: str = Field(default="en-US")
+    keywords: list[WebsiteKeywordInput] = Field(default_factory=list)
+    website_mode: str = Field(default="CREATE_NEW")
+    cms_type: str = Field(default="CUSTOM_BUILDER")
+
+
+class GeneratedPageDraft(BaseModel):
+    """Single page object returned by the Step A Core Page Generator LLM."""
+
+    page_type: WebsitePageType
+    service_name: Optional[str] = None
+    title: str = Field(..., min_length=1)
+    meta_description: str = Field(..., min_length=1)
+    slug: str = Field(..., min_length=1)
+    primary_keyword: str = Field(..., min_length=1)
+    html_content: str = Field(..., min_length=1)
+
+
+class GeneratedPagesResponse(BaseModel):
+    """Strict JSON schema expected from the Step A Core Page Generator."""
+
+    pages: list[GeneratedPageDraft] = Field(default_factory=list)
+
+
+class ValidatedWebsitePage(BaseModel):
+    """Validated, sanitized, and rendered page ready for serving and persistence."""
+
+    page_id: UUID = Field(default_factory=uuid4)
+    page_type: WebsitePageType
+    service_name: Optional[str] = None
+    title: str
+    meta_description: str
+    slug: str
+    url_path: str
+    primary_keyword: str
+    html_content: str
+    full_html: str
+
+
+class WebsiteSummaryItem(BaseModel):
+    website_id: UUID
+    run_id: Optional[UUID] = None
+    client_id: Optional[UUID] = None
+    agency_id: Optional[UUID] = None
+    business_name: str
+    website_mode: str
+    cms_type: str
+    status: str
+    base_url: str
+    privacy_policy_url: str
+    page_count: int
+    created_at: datetime
+
+
+class WebsiteBuildOutput(BaseModel):
+    """Top-level structured output persisted in the `websites` table and returned by Stage 2."""
+
+    website_id: UUID = Field(default_factory=uuid4)
+    run_id: Optional[UUID] = None
+    client_id: Optional[UUID] = None
+    agency_id: Optional[UUID] = None
+    business_name: str
+    location_city_region: str
+    client_phone: str
+    language_code: str
+    website_mode: str = "CREATE_NEW"
+    cms_type: str = "CUSTOM_BUILDER"
+    status: str = "PUBLISHED"
+    base_url: str
+    home_url: str
+    contact_url: str
+    privacy_policy_url: str
+    llm_model: str = "gemini-4-hydrogen"
+    selected_keywords_count: int = 0
+    pages: list[ValidatedWebsitePage] = Field(default_factory=list)
+    validation_warnings: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

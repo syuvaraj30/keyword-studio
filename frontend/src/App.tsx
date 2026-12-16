@@ -503,6 +503,7 @@ export function App() {
             activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
             onUpdateKeyword={handleUpdateKeyword}
             onLookupSerp={handleLookupSerp}
+            onUnauthorized={() => setAuthLocked(true)}
             onNewResearch={() => {
               setActiveRun(null);
               setErrorMessage(null);

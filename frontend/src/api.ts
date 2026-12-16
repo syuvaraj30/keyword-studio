@@ -6,6 +6,9 @@ import type {
   RunSummaryItem,
   SearchIntent,
   RecommendedChannel,
+  WebsiteBuildOutput,
+  WebsiteBuildRequest,
+  WebsiteSummaryItem,
 } from "./types";
 
 const ACCESS_KEY_STORAGE = "keyword_studio_access_key";
@@ -163,4 +166,26 @@ export function fetchStandaloneSerp(
       language_code: languageCode,
     }),
   });
+}
+
+export function generateWebsite(payload: WebsiteBuildRequest): Promise<WebsiteBuildOutput> {
+  return apiJson<WebsiteBuildOutput>("/api/v1/websites/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listWebsites(runId?: string): Promise<WebsiteSummaryItem[]> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return apiJson<WebsiteSummaryItem[]>(`/api/v1/websites${query}`);
+}
+
+export function fetchWebsiteDetail(websiteId: string): Promise<WebsiteBuildOutput> {
+  return apiJson<WebsiteBuildOutput>(`/api/v1/websites/${websiteId}`);
+}
+
+export function getWebsiteZipUrl(websiteId: string): string {
+  const accessKey = getStoredAccessKey();
+  const base = `/api/v1/websites/${websiteId}/export`;
+  return accessKey ? `${base}?access_key=${encodeURIComponent(accessKey)}` : base;
 }

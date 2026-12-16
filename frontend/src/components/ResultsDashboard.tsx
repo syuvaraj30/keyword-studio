@@ -20,6 +20,7 @@ import { getExportUrl } from "../api";
 import { Sparkline } from "./Sparkline";
 import { KeywordDrawer } from "./KeywordDrawer";
 import { SerpInsightsTab } from "./SerpInsightsTab";
+import { WebsiteBuilderTab } from "./WebsiteBuilderTab";
 
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
@@ -34,6 +35,7 @@ interface ResultsDashboardProps {
     }
   ) => Promise<void>;
   onLookupSerp: (query: string, countryOverride?: string) => Promise<void>;
+  onUnauthorized: () => void;
   onNewResearch: () => void;
 }
 
@@ -84,9 +86,10 @@ export function ResultsDashboard({
   activeSerpProvider,
   onUpdateKeyword,
   onLookupSerp,
+  onUnauthorized,
   onNewResearch,
 }: ResultsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"keywords" | "serp">("keywords");
+  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "website">("keywords");
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");
@@ -264,9 +267,23 @@ export function ResultsDashboard({
               (run.serp_insights?.people_also_search_for.length || 0)}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("website")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "website"
+              ? "bg-emerald-700 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>Website Builder (Stage 2)</span>
+        </button>
       </div>
 
-      {activeTab === "serp" ? (
+      {activeTab === "website" ? (
+        <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
+      ) : activeTab === "serp" ? (
         <SerpInsightsTab
           run={run}
           serpConfigured={serpConfigured}

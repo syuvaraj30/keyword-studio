@@ -20,13 +20,15 @@ from app.google_ads_client import (
     generate_keyword_ideas,
 )
 from app.localization import derive_fallback_seeds, derive_seed_keywords, map_language_code
-from app.main import app, get_expander, get_llm_client, get_settings
+from app.main import app, get_expander, get_llm_client, get_settings, get_website_generator
 from app.models import (
     BusinessInfoInput,
     CompetitionLevel,
     DataOrigin,
     ExpandedKeywordCandidate,
     ExpandedKeywordsResponse,
+    GeneratedPageDraft,
+    GeneratedPagesResponse,
     KeywordSelectionUpdate,
     LLMCluster,
     LLMClusterKeyword,
@@ -35,7 +37,13 @@ from app.models import (
     RecommendedChannel,
     SearchIntent,
     StrategySummary,
+    WebsiteBuildInput,
+    WebsitePageType,
 )
+from app.website_builder.generator import build_core_pages_prompt
+from app.website_builder.pipeline import build_website
+from app.website_builder.renderer import export_website_zip
+from app.website_builder.validator import sanitize_html_fragment
 from app.pipeline import run_keyword_research
 from app.providers.dataforseo import DataForSEOProvider
 from app.providers.keywords_everywhere import KeywordsEverywhereProvider
@@ -747,6 +755,193 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(merged_run)
                 self.assertEqual(len(merged_run.serp_insights.people_also_ask), 2)
                 self.assertEqual(len(merged_run.serp_insights.people_also_search_for), 3)
+
+    async def test_stage2_website_builder_validation_and_serving(self) -> None:
+        test_case = self
+
+        class FakeWebsiteGenerator:
+            primary_model = "gemini-4-hydrogen"
+
+            async def generate_core_pages(
+                self,
+                *,
+                business_name: str,
+                business_description: str,
+                services: list[str],
+                location_city_region: str,
+                target_keywords_by_service: dict[str, list[dict[str, str]]],
+                target_audience: str,
+                client_phone: str,
+                language_code: str,
+            ) -> GeneratedPagesResponse:
+                # Verify prompt builder injects all required context
+                _, user_prompt = build_core_pages_prompt(
+                    business_name=business_name,
+                    business_description=business_description,
+                    services=services,
+                    location_city_region=location_city_region,
+                    target_keywords_by_service=target_keywords_by_service,
+                    target_audience=target_audience,
+                    client_phone=client_phone,
+                    language_code=language_code,
+                )
+                test_case.assertIn(business_name, user_prompt)
+                test_case.assertIn(client_phone, user_prompt)
+                test_case.assertIn(location_city_region, user_prompt)
+
+                return GeneratedPagesResponse(
+                    pages=[
+                        GeneratedPageDraft(
+                            page_type=WebsitePageType.HOME,
+                            service_name=None,
+                            title=f"{business_name} | Home",
+                            meta_description="Trusted residential and commercial interiors in Coimbatore.",
+                            slug="index",
+                            primary_keyword="residential interior design",
+                            html_content=(
+                                '<section><h1>Welcome</h1><p onclick="alert(1)">Great spaces.</p>'
+                                '<script>alert("xss")</script></section>'
+                            ),
+                        ),
+                        GeneratedPageDraft(
+                            page_type=WebsitePageType.SERVICE,
+                            service_name=services[0],
+                            title=f"{services[0]} | {business_name}",
+                            meta_description="Dedicated modular kitchen design services.",
+                            slug="modular-kitchen",
+                            primary_keyword="modular kitchen coimbatore",
+                            html_content='<section><h1>Modular Kitchen</h1><a href="javascript:alert(1)">Bad</a></section>',
+                        ),
+                        GeneratedPageDraft(
+                            page_type=WebsitePageType.ABOUT,
+                            service_name=None,
+                            title=f"About {business_name}",
+                            meta_description="About our studio.",
+                            slug="about",
+                            primary_keyword=f"about {business_name}",
+                            html_content="<section><h1>About</h1><p>Studio story.</p></section>",
+                        ),
+                        GeneratedPageDraft(
+                            page_type=WebsitePageType.CONTACT,
+                            service_name=None,
+                            title=f"Contact {business_name}",
+                            meta_description="Reach out today.",
+                            slug="contact",
+                            primary_keyword=f"contact {business_name}",
+                            # Intentionally omit phone to verify deterministic contact grounding
+                            html_content="<section><h1>Contact Us</h1></section>",
+                        ),
+                        # Intentionally omit PRIVACY_POLICY to verify deterministic fallback
+                    ]
+                )
+
+        # Unit check HTML sanitizer
+        cleaned = sanitize_html_fragment(
+            '<section><h1 onload="x()">Hi</h1><script>bad()</script><a href="javascript:evil()">Link</a></section>'
+        )
+        self.assertNotIn("<script", cleaned)
+        self.assertNotIn("onload", cleaned)
+        self.assertNotIn("javascript:", cleaned)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_settings = Settings(
+                gemini_api_key="test-key",
+                metrics_provider="none",
+                database_url=str(Path(tmpdir) / "stage2_test.db"),
+                app_access_key="secret-dashboard-key",
+            )
+            db = DatabaseStore(test_settings.database_url)
+            await db.init()
+
+            # Create Stage 1 run first
+            stage1_out = await run_keyword_research(
+                business_info=BusinessInfoInput(
+                    business_name="Lorem Designs",
+                    business_description="Interior designers in Coimbatore.",
+                    services=["Modular Kitchen Design", "Home Interiors"],
+                    location_country_code="IN",
+                    location_city_region="Coimbatore, Tamil Nadu",
+                    language_code="en-IN",
+                ),
+                llm_client=FakeLLMClient(),
+                expander=FakeExpander(),
+                metrics_provider=NoMetricsProvider(),
+                db_store=db,
+                settings=test_settings,
+            )
+
+            # Build Stage 2 website linked to Stage 1 run_id
+            website = await build_website(
+                payload=WebsiteBuildInput(
+                    run_id=stage1_out.metadata.run_id,
+                    client_phone="+91-98400-12345",
+                ),
+                generator=FakeWebsiteGenerator(),
+                db_store=db,
+                settings=test_settings,
+            )
+
+            self.assertEqual(website.cms_type, "CUSTOM_BUILDER")
+            self.assertEqual(website.website_mode, "CREATE_NEW")
+            self.assertEqual(website.status, "PUBLISHED")
+            # HOME + 2 SERVICES + ABOUT + CONTACT + PRIVACY_POLICY = 6 pages
+            self.assertEqual(len(website.pages), 6)
+            contact_page = next(p for p in website.pages if p.page_type == WebsitePageType.CONTACT)
+            self.assertIn("+91-98400-12345", contact_page.html_content)
+            home_page = next(p for p in website.pages if p.page_type == WebsitePageType.HOME)
+            self.assertNotIn("<script", home_page.full_html)
+            self.assertNotIn("onclick", home_page.full_html)
+
+            # ZIP export check
+            zip_data = export_website_zip(website)
+            self.assertGreater(len(zip_data), 500)
+
+            # FastAPI integration check (dashboard protected by key, /sites/* public!)
+            app.dependency_overrides[get_settings] = lambda: test_settings
+            app.dependency_overrides[get_website_generator] = lambda: FakeWebsiteGenerator()
+            try:
+                with TestClient(app) as client:
+                    app.state.db_store = db
+
+                    # Protected endpoints enforce access key
+                    self.assertEqual(client.get("/api/v1/websites").status_code, 401)
+                    headers = {"X-App-Access-Key": "secret-dashboard-key"}
+
+                    gen_resp = client.post(
+                        "/api/v1/websites/generate",
+                        headers=headers,
+                        json={
+                            "run_id": str(stage1_out.metadata.run_id),
+                            "client_phone": "+91-98400-12345",
+                        },
+                    )
+                    self.assertEqual(gen_resp.status_code, 200, gen_resp.text)
+                    site_id = gen_resp.json()["website_id"]
+
+                    list_resp = client.get(
+                        f"/api/v1/websites?run_id={stage1_out.metadata.run_id}",
+                        headers=headers,
+                    )
+                    self.assertEqual(list_resp.status_code, 200)
+                    self.assertEqual(len(list_resp.json()), 2)
+
+                    # Published site routes are publicly accessible without dashboard key
+                    home_http = client.get(f"/sites/{site_id}/")
+                    self.assertEqual(home_http.status_code, 200)
+                    self.assertIn("Lorem Designs", home_http.text)
+
+                    privacy_http = client.get(f"/sites/{site_id}/privacy-policy")
+                    self.assertEqual(privacy_http.status_code, 200)
+                    self.assertIn("Privacy Policy", privacy_http.text)
+
+                    svc_http = client.get(f"/sites/{site_id}/services/modular-kitchen-design")
+                    self.assertEqual(svc_http.status_code, 200)
+
+                    zip_http = client.get(f"/api/v1/websites/{site_id}/export", headers=headers)
+                    self.assertEqual(zip_http.status_code, 200)
+                    self.assertEqual(zip_http.headers["content-type"], "application/zip")
+            finally:
+                app.dependency_overrides.clear()
 
 
 if __name__ == "__main__":

@@ -169,6 +169,78 @@ export interface ProvidersStatus {
   };
 }
 
+export type WebsitePageType = "HOME" | "SERVICE" | "ABOUT" | "CONTACT" | "PRIVACY_POLICY";
+
+export interface ValidatedWebsitePage {
+  page_id: string;
+  page_type: WebsitePageType;
+  service_name: string | null;
+  title: string;
+  meta_description: string;
+  slug: string;
+  url_path: string;
+  primary_keyword: string;
+  html_content: string;
+  full_html: string;
+}
+
+export interface WebsiteSummaryItem {
+  website_id: string;
+  run_id: string | null;
+  client_id: string | null;
+  agency_id: string | null;
+  business_name: string;
+  website_mode: string;
+  cms_type: string;
+  status: string;
+  base_url: string;
+  privacy_policy_url: string;
+  page_count: number;
+  created_at: string;
+}
+
+export interface WebsiteBuildOutput {
+  website_id: string;
+  run_id: string | null;
+  client_id: string | null;
+  agency_id: string | null;
+  business_name: string;
+  location_city_region: string;
+  client_phone: string;
+  language_code: string;
+  website_mode: string;
+  cms_type: string;
+  status: string;
+  base_url: string;
+  home_url: string;
+  contact_url: string;
+  privacy_policy_url: string;
+  llm_model: string;
+  selected_keywords_count: number;
+  pages: ValidatedWebsitePage[];
+  validation_warnings: string[];
+  created_at: string;
+}
+
+export interface WebsiteBuildRequest {
+  run_id?: string;
+  business_name?: string;
+  business_description?: string;
+  services?: string[];
+  location_city_region?: string;
+  target_audience?: string;
+  client_phone: string;
+  language_code?: string;
+  keywords?: Array<{
+    keyword_id?: string;
+    keyword_text: string;
+    keyword_cluster: string;
+    search_intent: SearchIntent;
+    recommended_channel: RecommendedChannel;
+    is_selected: boolean;
+  }>;
+}
+
 export interface BusinessFormPayload {
   business_name: string;
   business_description: string;

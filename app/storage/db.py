@@ -17,6 +17,8 @@ from app.models import (
     RawKeywordIdea,
     RunSummaryItem,
     SerpInsightsSummary,
+    WebsiteBuildOutput,
+    WebsiteSummaryItem,
 )
 from app.providers.serp import merge_serp_insights
 
@@ -45,10 +47,16 @@ class DatabaseStore:
                     keyword_count INTEGER NOT NULL,
                     verified_keyword_count INTEGER NOT NULL,
                     output_json TEXT NOT NULL,
+                    business_info_json TEXT,
                     created_at TEXT NOT NULL
                 )
                 """
             )
+            # Safe migration for existing SQLite databases created before business_info_json
+            try:
+                await db.execute("ALTER TABLE research_runs ADD COLUMN business_info_json TEXT")
+            except Exception:
+                pass
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS keyword_cache (
@@ -56,6 +64,25 @@ class DatabaseStore:
                     provider TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS websites (
+                    website_id TEXT PRIMARY KEY,
+                    run_id TEXT,
+                    client_id TEXT,
+                    agency_id TEXT,
+                    business_name TEXT NOT NULL,
+                    website_mode TEXT NOT NULL,
+                    cms_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    base_url TEXT NOT NULL,
+                    privacy_policy_url TEXT NOT NULL,
+                    page_count INTEGER NOT NULL,
+                    output_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 )
                 """
             )
@@ -147,11 +174,12 @@ class DatabaseStore:
                 INSERT INTO research_runs (
                     run_id, business_name, industry, country_code, city_region,
                     metrics_provider, metrics_verified, keyword_count,
-                    verified_keyword_count, output_json, created_at
+                    verified_keyword_count, output_json, business_info_json, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(run_id) DO UPDATE SET
                     output_json = excluded.output_json,
+                    business_info_json = excluded.business_info_json,
                     keyword_count = excluded.keyword_count,
                     verified_keyword_count = excluded.verified_keyword_count
                 """,
@@ -166,6 +194,7 @@ class DatabaseStore:
                     len(output.keywords),
                     meta.verified_keyword_count,
                     output.model_dump_json(),
+                    business_info.model_dump_json(),
                     meta.created_at.isoformat(),
                 ),
             )
@@ -253,6 +282,17 @@ class DatabaseStore:
             )
             await db.commit()
         return run
+
+    async def get_run_business_info(self, run_id: str) -> Optional[BusinessInfoInput]:
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT business_info_json FROM research_runs WHERE run_id = ?",
+                (run_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                if not row or not row[0]:
+                    return None
+                return BusinessInfoInput.model_validate_json(row[0])
 
     async def delete_run(self, run_id: str) -> bool:
         async with aiosqlite.connect(self.db_path) as db:
@@ -377,3 +417,107 @@ class DatabaseStore:
             )
             await db.commit()
         return run
+
+    # -----------------------------------------------------------------------
+    # Stage 2: Website Creation (`websites` table)
+    # -----------------------------------------------------------------------
+
+    async def save_website(self, website: WebsiteBuildOutput) -> None:
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO websites (
+                    website_id, run_id, client_id, agency_id, business_name,
+                    website_mode, cms_type, status, base_url, privacy_policy_url,
+                    page_count, output_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(website_id) DO UPDATE SET
+                    status = excluded.status,
+                    base_url = excluded.base_url,
+                    privacy_policy_url = excluded.privacy_policy_url,
+                    page_count = excluded.page_count,
+                    output_json = excluded.output_json
+                """,
+                (
+                    str(website.website_id),
+                    str(website.run_id) if website.run_id else None,
+                    str(website.client_id) if website.client_id else None,
+                    str(website.agency_id) if website.agency_id else None,
+                    website.business_name,
+                    website.website_mode,
+                    website.cms_type,
+                    website.status,
+                    website.base_url,
+                    website.privacy_policy_url,
+                    len(website.pages),
+                    website.model_dump_json(),
+                    website.created_at.isoformat(),
+                ),
+            )
+            await db.commit()
+
+    async def list_websites(
+        self, run_id: Optional[str] = None, limit: int = 50
+    ) -> list[WebsiteSummaryItem]:
+        items: list[WebsiteSummaryItem] = []
+        async with aiosqlite.connect(self.db_path) as db:
+            if run_id:
+                query = (
+                    "SELECT website_id, run_id, client_id, agency_id, business_name, "
+                    "website_mode, cms_type, status, base_url, privacy_policy_url, page_count, created_at "
+                    "FROM websites WHERE run_id = ? ORDER BY created_at DESC LIMIT ?"
+                )
+                params: tuple[object, ...] = (run_id, limit)
+            else:
+                query = (
+                    "SELECT website_id, run_id, client_id, agency_id, business_name, "
+                    "website_mode, cms_type, status, base_url, privacy_policy_url, page_count, created_at "
+                    "FROM websites ORDER BY created_at DESC LIMIT ?"
+                )
+                params = (limit,)
+
+            async with db.execute(query, params) as cursor:
+                async for row in cursor:
+                    items.append(
+                        WebsiteSummaryItem(
+                            website_id=UUID(row[0]),
+                            run_id=UUID(row[1]) if row[1] else None,
+                            client_id=UUID(row[2]) if row[2] else None,
+                            agency_id=UUID(row[3]) if row[3] else None,
+                            business_name=row[4],
+                            website_mode=row[5],
+                            cms_type=row[6],
+                            status=row[7],
+                            base_url=row[8],
+                            privacy_policy_url=row[9],
+                            page_count=row[10],
+                            created_at=datetime.fromisoformat(row[11]),
+                        )
+                    )
+        return items
+
+    async def get_website(self, website_id: str) -> Optional[WebsiteBuildOutput]:
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT output_json FROM websites WHERE website_id = ?",
+                (website_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                if not row:
+                    return None
+                return WebsiteBuildOutput.model_validate_json(row[0])
+
+    async def delete_website(self, website_id: str) -> bool:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute(
+                "DELETE FROM websites WHERE website_id = ?",
+                (website_id,),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def get_run_with_business(
+        self, run_id: str
+    ) -> Optional[KeywordSearchOutput]:
+        return await self.get_run(run_id)
