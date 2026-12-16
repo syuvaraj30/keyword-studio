@@ -13,6 +13,7 @@ from app.models import (
     ValidatedWebsitePage,
     WebsitePageType,
 )
+from app.website_builder.taste_skill import check_copy_quality
 
 BLOCKED_TAGS = {
     "script",
@@ -57,6 +58,12 @@ ALLOWED_TAGS = {
     "dd",
     "details",
     "summary",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
 }
 
 VOID_TAGS = {"br", "hr"}
@@ -380,6 +387,8 @@ def validate_and_normalize_pages(
         used_slugs.add(slug)
 
         safe_html = sanitize_html_fragment(draft.html_content)
+        page_label = draft.service_name or draft.page_type.value
+        warnings.extend(check_copy_quality(safe_html, page_label))
 
         # Ensure CONTACT page always contains exact phone & location
         if draft.page_type == WebsitePageType.CONTACT:

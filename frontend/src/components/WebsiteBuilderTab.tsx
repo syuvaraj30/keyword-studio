@@ -302,6 +302,15 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
               <span className="text-emerald-800">
                 • {activeWebsite.pages.length} validated pages • Model: {activeWebsite.llm_model}
               </span>
+              {activeWebsite.design_theme && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-emerald-900">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full border border-slate-300"
+                    style={{ backgroundColor: activeWebsite.design_theme.accent }}
+                  />
+                  {activeWebsite.design_theme.palette_name} • {activeWebsite.design_theme.display_font}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <a

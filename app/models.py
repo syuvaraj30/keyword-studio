@@ -439,6 +439,25 @@ class WebsiteSummaryItem(BaseModel):
     created_at: datetime
 
 
+class DesignThemeSpec(BaseModel):
+    """Trade-matched design tokens selected via integrated taste-skill rules."""
+
+    palette_id: str
+    palette_name: str
+    trade: str
+    site_kind: str
+    bg: str
+    surface: str
+    ink: str
+    muted: str
+    accent: str
+    accent_ink: str
+    is_dark: bool = False
+    display_font: str
+    body_font: str
+    fonts_url: str = ""
+
+
 class WebsiteBuildOutput(BaseModel):
     """Top-level structured output persisted in the `websites` table and returned by Stage 2."""
 
@@ -459,6 +478,7 @@ class WebsiteBuildOutput(BaseModel):
     privacy_policy_url: str
     llm_model: str = "gemini-4-hydrogen"
     selected_keywords_count: int = 0
+    design_theme: Optional[DesignThemeSpec] = None
     pages: list[ValidatedWebsitePage] = Field(default_factory=list)
     validation_warnings: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import inspect
 from typing import Optional
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from app.models import (
 from app.storage.db import DatabaseStore
 from app.website_builder.generator import WebsitePageGenerator
 from app.website_builder.renderer import render_full_page_html
+from app.website_builder.taste_skill import select_design_tokens
 from app.website_builder.validator import validate_and_normalize_pages
 
 
@@ -161,18 +163,33 @@ async def build_website(
 
     website_id = uuid4()
     base_prefix = f"/sites/{website_id}"
-
-    # Step A: Core Page Generation via Gemini
-    generated = await generator.generate_core_pages(
+    design_theme = select_design_tokens(
         business_name=business_name,
         business_description=business_description,
         services=services,
-        location_city_region=location_city_region,
-        target_keywords_by_service=grouped_keywords,
-        target_audience=target_audience_str,
-        client_phone=payload.client_phone,
-        language_code=language_code,
     )
+
+    # Step A: Core Page Generation via Gemini (with trade-tailored taste-skill tokens)
+    gen_kwargs: dict[str, object] = {
+        "business_name": business_name,
+        "business_description": business_description,
+        "services": services,
+        "location_city_region": location_city_region,
+        "target_keywords_by_service": grouped_keywords,
+        "target_audience": target_audience_str,
+        "client_phone": payload.client_phone,
+        "language_code": language_code,
+    }
+    try:
+        sig = inspect.signature(generator.generate_core_pages)
+        if "design_theme" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            gen_kwargs["design_theme"] = design_theme
+    except (TypeError, ValueError):
+        pass
+
+    generated = await generator.generate_core_pages(**gen_kwargs)
 
     # Step B: Deterministic Sanitization & Metadata Validation
     validated_pages, warnings = validate_and_normalize_pages(
@@ -186,7 +203,7 @@ async def build_website(
         base_prefix=base_prefix,
     )
 
-    # Step C: Render responsive full HTML5 documents
+    # Step C: Render responsive full HTML5 documents with trade-matched taste-skill tokens
     for page in validated_pages:
         page.full_html = render_full_page_html(
             page=page,
@@ -196,6 +213,7 @@ async def build_website(
             client_phone=payload.client_phone,
             language_code=language_code,
             relative_links=False,
+            design_theme=design_theme,
         )
 
     home_url = next(
@@ -233,6 +251,7 @@ async def build_website(
             getattr(generator, "primary_model", cfg.gemini_model),
         ),
         selected_keywords_count=selected_count,
+        design_theme=design_theme,
         pages=validated_pages,
         validation_warnings=warnings,
     )

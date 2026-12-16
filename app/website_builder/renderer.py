@@ -1,13 +1,55 @@
-"""Step C: Responsive multi-page HTML renderer and static ZIP exporter."""
+"""Step C: Trade-tailored taste-skill HTML renderer, SEO schema, sitemap, and ZIP exporter."""
 
 from __future__ import annotations
 
 import html
 import io
 import re
+from typing import Optional
 import zipfile
 
-from app.models import ValidatedWebsitePage, WebsiteBuildOutput, WebsitePageType
+from app.models import (
+    DesignThemeSpec,
+    ValidatedWebsitePage,
+    WebsiteBuildOutput,
+    WebsitePageType,
+)
+from app.website_builder.taste_skill import (
+    build_clean_map_search_url,
+    select_design_tokens,
+)
+
+
+def _compute_border_colors(is_dark: bool) -> tuple[str, str]:
+    """Return subtle hairline and strong border tokens respecting dark vs light grounds."""
+    if is_dark:
+        return "rgba(255, 255, 255, 0.14)", "rgba(255, 255, 255, 0.24)"
+    return "rgba(20, 20, 20, 0.12)", "rgba(20, 20, 20, 0.22)"
+
+
+def build_sitemap_xml(website: WebsiteBuildOutput, base_origin: str = "") -> str:
+    """Generate a clean XML sitemap for all published pages."""
+    origin = base_origin.rstrip("/")
+    urls = []
+    for page in website.pages:
+        loc = f"{origin}{page.url_path}" if origin else page.url_path
+        priority = "1.0" if page.page_type == WebsitePageType.HOME else (
+            "0.9" if page.page_type == WebsitePageType.SERVICE else "0.7"
+        )
+        urls.append(
+            f"  <url>\n    <loc>{html.escape(loc)}</loc>\n    <priority>{priority}</priority>\n  </url>"
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>\n"
+    )
+
+
+def build_robots_txt(sitemap_url: str = "sitemap.xml") -> str:
+    """Generate a clean robots.txt pointing crawlers to the site's sitemap."""
+    return f"User-agent: *\nAllow: /\nSitemap: {sitemap_url}\n"
 
 
 def render_full_page_html(
@@ -19,8 +61,16 @@ def render_full_page_html(
     client_phone: str,
     language_code: str,
     relative_links: bool = False,
+    design_theme: Optional[DesignThemeSpec] = None,
 ) -> str:
-    """Wrap a validated HTML fragment into a modern multi-section responsive website."""
+    """Wrap a validated HTML fragment into a taste-skill multi-section responsive website."""
+    service_names = [p.service_name for p in all_pages if p.service_name]
+    theme = design_theme or select_design_tokens(
+        business_name=business_name,
+        business_description=" ".join(p.meta_description for p in all_pages[:2]),
+        services=service_names,
+    )
+
     esc_name = html.escape(business_name)
     esc_title = html.escape(page.title)
     esc_desc = html.escape(page.meta_description, quote=True)
@@ -60,46 +110,63 @@ def render_full_page_html(
         f'<a href="{html.escape(_href(contact_page))}" class="{"active" if page.page_type == WebsitePageType.CONTACT else ""}">Contact</a>',
     ]
 
+    # Category-first headline following taste-skill copy rule #1
     hero_eyebrow = (
-        f"Serving {esc_loc}"
+        esc_loc
         if page.page_type == WebsitePageType.HOME
-        else (html.escape(page.service_name or page.page_type.value.replace("_", " ").title()))
+        else html.escape(page.service_name or page.page_type.value.replace("_", " ").title())
+    )
+    primary_svc = (
+        service_pages[0].service_name
+        if service_pages and service_pages[0].service_name
+        else "Services"
     )
     hero_headline = (
-        f"{esc_name} &mdash; Trusted {html.escape(service_pages[0].service_name if service_pages else 'Services')} in {esc_loc}"
+        f"{esc_name}: {html.escape(primary_svc)} in {esc_loc}"
         if page.page_type == WebsitePageType.HOME
-        else esc_title.split("|")[0].strip()
+        else esc_title.split("|")[0].split("—")[0].strip()
     )
     hero_sub = html.escape(page.meta_description)
+
+    hero_facts = (
+        f'<div class="hero-facts">'
+        f'<span>Location: {esc_loc}</span>'
+        f'<span>Phone: {esc_phone}</span>'
+        f'<span>{len(service_pages)} core service{"" if len(service_pages) == 1 else "s"}</span>'
+        f"</div>"
+        if page.page_type == WebsitePageType.HOME
+        else f'<div class="hero-facts"><span>{esc_loc}</span><span>{esc_phone}</span></div>'
+    )
 
     hero_html = f"""
   <section class="site-hero">
     <div class="container hero-inner">
-      <span class="hero-badge">{hero_eyebrow}</span>
+      <p class="hero-eyebrow">{hero_eyebrow}</p>
       <h1>{hero_headline}</h1>
       <p class="hero-sub">{hero_sub}</p>
       <div class="hero-actions">
         <a class="btn-primary" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
         <a class="btn-secondary" href="{html.escape(_href(contact_page))}">Request a Consultation</a>
       </div>
+      {hero_facts}
     </div>
   </section>"""
 
     service_cards = "".join(
         f'<a class="svc-card" href="{html.escape(_href(sp))}">'
-        f'<div class="svc-tag">Service</div>'
+        f'<span class="svc-tag">Service</span>'
         f"<h3>{html.escape(sp.service_name or sp.title)}</h3>"
         f"<p>{html.escape(sp.meta_description)}</p>"
-        f'<span class="svc-more">View details &rarr;</span></a>'
+        f'<span class="svc-more">View {html.escape(sp.service_name or "Service")} &rarr;</span></a>'
         for sp in service_pages
     )
     services_band = (
         f"""
-  <section class="band band-alt">
+  <section class="band band-surface">
     <div class="container">
       <div class="section-head">
-        <span class="eyebrow">What We Do</span>
-        <h2>Dedicated Services in {esc_loc}</h2>
+        <p class="eyebrow">Services</p>
+        <h2>Core Services in {esc_loc}</h2>
       </div>
       <div class="svc-grid">{service_cards}</div>
     </div>
@@ -108,16 +175,17 @@ def render_full_page_html(
         else ""
     )
 
+    map_url = build_clean_map_search_url(location_city_region)
     cta_band = f"""
-  <section class="cta-band">
+  <section class="band cta-band">
     <div class="container cta-inner">
       <div>
-        <h2>Ready to Get Started with {esc_name}?</h2>
-        <p>Speak directly with our team serving {esc_loc} for tailored recommendations and transparent next steps.</p>
+        <h2>Talk with {esc_name}</h2>
+        <p>Direct inquiries for {esc_loc}. Call {esc_phone} or review project details on our contact page.</p>
       </div>
       <div class="hero-actions">
         <a class="btn-primary" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
-        <a class="btn-outline-light" href="{html.escape(_href(contact_page))}">Contact Us</a>
+        <a class="btn-secondary" href="{html.escape(_href(contact_page))}">Contact {esc_name}</a>
       </div>
     </div>
   </section>"""
@@ -127,6 +195,20 @@ def render_full_page_html(
         for sp in service_pages[:6]
     )
 
+    border_light, border_strong = _compute_border_colors(theme.is_dark)
+    fonts_link = (
+        f'<link rel="preconnect" href="https://fonts.googleapis.com" />\n'
+        f'  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n'
+        f'  <link rel="stylesheet" href="{html.escape(theme.fonts_url, quote=True)}" />'
+        if theme.fonts_url
+        else ""
+    )
+
+    display_stack = f'"{html.escape(theme.display_font)}", system-ui, -apple-system, sans-serif'
+    body_stack = f'"{html.escape(theme.body_font)}", system-ui, -apple-system, "Segoe UI", sans-serif'
+    if "Serif" in theme.display_font or theme.display_font in {"Fraunces", "Newsreader", "Source Serif 4", "EB Garamond", "Lora"}:
+        display_stack = f'"{html.escape(theme.display_font)}", Georgia, serif'
+
     return f"""<!doctype html>
 <html lang="{esc_lang}">
 <head>
@@ -134,198 +216,329 @@ def render_full_page_html(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{esc_title}</title>
   <meta name="description" content="{esc_desc}" />
+  {fonts_link}
   <style>
     :root {{
-      --bg: #ffffff;
-      --bg-alt: #f8fafc;
-      --ink: #0f172a;
-      --muted: #475569;
-      --accent: #4f46e5;
-      --accent-dark: #4338ca;
-      --border: #e2e8f0;
+      --bg: {theme.bg};
+      --surface: {theme.surface};
+      --ink: {theme.ink};
+      --muted: {theme.muted};
+      --accent: {theme.accent};
+      --accent-ink: {theme.accent_ink};
+      --border: {border_light};
+      --border-strong: {border_strong};
+      --font-display: {display_stack};
+      --font-body: {body_stack};
     }}
     * {{ box-sizing: border-box; }}
+    html {{ scroll-behavior: smooth; }}
     body {{
       margin: 0;
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: var(--font-body);
       background: var(--bg);
       color: var(--ink);
       line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
     }}
     a {{ color: var(--accent); text-decoration: none; }}
-    a:hover {{ text-decoration: underline; }}
+    a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
     .container {{
       max-width: 1120px;
       margin: 0 auto;
-      padding: 0 1.25rem;
+      padding: 0 1.5rem;
     }}
     .topbar {{
-      background: #0b1120;
-      color: #f8fafc;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 30;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
     }}
     .topbar-inner {{
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
-      padding-top: 0.9rem;
-      padding-bottom: 0.9rem;
+      gap: 1rem;
+      padding-top: 0.95rem;
+      padding-bottom: 0.95rem;
     }}
     .brand {{
-      font-weight: 800;
-      font-size: 1.1rem;
-      color: #ffffff;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.2rem;
+      color: var(--ink);
       letter-spacing: -0.02em;
+      white-space: nowrap;
     }}
     .nav {{
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
-      font-size: 0.9rem;
+      gap: 1.1rem;
+      font-size: 0.92rem;
     }}
-    .nav a {{ color: #cbd5e1; font-weight: 500; }}
-    .nav a.active, .nav a:hover {{ color: #ffffff; text-decoration: none; }}
+    .nav a {{
+      color: var(--muted);
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }}
+    .nav a.active, .nav a:hover {{
+      color: var(--ink);
+      text-decoration: none;
+    }}
     .cta-phone {{
       background: var(--accent);
-      color: #ffffff !important;
+      color: var(--accent-ink) !important;
       padding: 0.5rem 0.95rem;
-      border-radius: 0.6rem;
+      border-radius: 6px;
       font-weight: 600;
       font-size: 0.85rem;
-      display: inline-block;
+      transition: opacity 0.15s ease;
     }}
-    .cta-phone:hover {{ background: var(--accent-dark); text-decoration: none; }}
-    .site-hero {{
-      background: radial-gradient(circle at top right, #312e81 0%, #0f172a 55%, #020617 100%);
-      color: #ffffff;
-      padding: 4rem 0 3.75rem;
-    }}
-    .hero-inner {{ max-width: 820px; margin-left: 0; }}
-    .hero-badge {{
-      display: inline-block;
-      background: rgba(99, 102, 241, 0.2);
-      border: 1px solid rgba(165, 180, 252, 0.35);
-      color: #c7d2fe;
-      padding: 0.25rem 0.75rem;
-      border-radius: 999px;
-      font-size: 0.78rem;
+    .cta-phone:hover {{ opacity: 0.9; text-decoration: none; }}
+    .mobile-nav {{ display: none; }}
+    .mobile-nav summary {{
+      list-style: none;
+      cursor: pointer;
+      padding: 0.45rem 0.8rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      font-size: 0.85rem;
       font-weight: 600;
-      letter-spacing: 0.02em;
-      margin-bottom: 1rem;
+      color: var(--ink);
+    }}
+    .mobile-nav summary::-webkit-details-marker {{ display: none; }}
+    .mobile-menu {{
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 100%;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 1.5rem 1.25rem;
+      display: grid;
+      gap: 0.75rem;
+    }}
+    .mobile-menu a {{
+      color: var(--ink);
+      font-weight: 500;
+      padding: 0.25rem 0;
+    }}
+    @media (max-width: 820px) {{
+      .nav {{ display: none; }}
+      .mobile-nav {{ display: block; }}
+    }}
+    .site-hero {{
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 4rem 0 3.25rem;
+    }}
+    .hero-inner {{ max-width: 780px; margin-left: 0; }}
+    .hero-eyebrow {{
+      margin: 0 0 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
     }}
     .site-hero h1 {{
-      font-size: clamp(1.9rem, 3.6vw, 2.85rem);
-      line-height: 1.15;
+      font-family: var(--font-display);
+      font-size: clamp(2.1rem, 4.2vw, 3.25rem);
+      line-height: 1.1;
       margin: 0 0 1rem;
       letter-spacing: -0.025em;
-      color: #ffffff;
+      color: var(--ink);
+      font-weight: 600;
     }}
     .hero-sub {{
-      font-size: 1.08rem;
-      color: #cbd5e1;
-      margin: 0 0 1.75rem;
-      max-width: 640px;
+      font-size: 1.1rem;
+      color: var(--muted);
+      margin: 0 0 1.6rem;
+      max-width: 62ch;
     }}
     .hero-actions {{
       display: flex;
       flex-wrap: wrap;
       gap: 0.75rem;
     }}
-    .btn-primary, .btn {{
-      display: inline-block;
+    .btn-primary {{
       background: var(--accent);
-      color: #ffffff !important;
-      padding: 0.7rem 1.3rem;
-      border-radius: 0.65rem;
+      color: var(--accent-ink);
+      padding: 0.78rem 1.35rem;
+      border-radius: 6px;
       font-weight: 600;
-      font-size: 0.92rem;
+      font-size: 0.94rem;
+      display: inline-block;
+      transition: opacity 0.15s ease, transform 0.15s ease;
     }}
-    .btn-primary:hover, .btn:hover {{ background: var(--accent-dark); text-decoration: none; }}
+    .btn-primary:hover {{ opacity: 0.92; text-decoration: none; transform: translateY(-1px); }}
     .btn-secondary {{
-      display: inline-block;
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      color: #ffffff !important;
-      padding: 0.7rem 1.3rem;
-      border-radius: 0.65rem;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      padding: 0.78rem 1.35rem;
+      border-radius: 6px;
       font-weight: 600;
-      font-size: 0.92rem;
-    }}
-    .btn-secondary:hover {{ background: rgba(255, 255, 255, 0.18); text-decoration: none; }}
-    .btn-outline-light {{
+      font-size: 0.94rem;
       display: inline-block;
-      border: 1px solid rgba(255, 255, 255, 0.4);
-      color: #ffffff !important;
-      padding: 0.7rem 1.3rem;
-      border-radius: 0.65rem;
-      font-weight: 600;
-      font-size: 0.92rem;
+      transition: border-color 0.15s ease, transform 0.15s ease;
     }}
-    .band {{ padding: 3.25rem 0; }}
-    .band-alt {{ background: var(--bg-alt); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }}
+    .btn-secondary:hover {{ border-color: var(--accent); text-decoration: none; transform: translateY(-1px); }}
+    .hero-facts {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      margin-top: 1.75rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }}
+    .band {{ padding: 3.5rem 0; }}
+    .band-surface {{
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }}
     .section-head {{ margin-bottom: 1.75rem; }}
     .eyebrow {{
-      display: block;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+      margin: 0 0 0.35rem;
       font-size: 0.75rem;
       font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
       color: var(--accent);
-      margin-bottom: 0.35rem;
     }}
-    .page-body h1 {{ font-size: 1.85rem; margin-top: 0; letter-spacing: -0.02em; }}
-    .page-body h2 {{ font-size: 1.45rem; margin-top: 2rem; margin-bottom: 0.75rem; }}
-    .page-body h3 {{ font-size: 1.1rem; margin-top: 1.25rem; margin-bottom: 0.4rem; }}
-    .page-body p, .page-body li {{ color: var(--muted); }}
-    .feature-grid, .process-grid {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 1.1rem;
-      margin: 1.5rem 0;
+    .section-head h2 {{
+      font-family: var(--font-display);
+      font-size: 1.9rem;
+      margin: 0;
+      letter-spacing: -0.02em;
+      color: var(--ink);
     }}
-    .feature-card, .step-card {{
-      background: var(--bg-alt);
+    .page-body h2 {{
+      font-family: var(--font-display);
+      font-size: 1.65rem;
+      margin: 2.4rem 0 0.7rem;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }}
+    .page-body > section:first-child h2,
+    .page-body > h2:first-child {{
+      margin-top: 0;
+    }}
+    .page-body h3 {{
+      font-size: 1.12rem;
+      margin: 1.3rem 0 0.4rem;
+      color: var(--ink);
+    }}
+    .page-body p {{
+      margin: 0 0 1rem;
+      max-width: 68ch;
+      color: var(--muted);
+    }}
+    .page-body ul, .page-body ol {{
+      padding-left: 1.25rem;
+      margin: 0.5rem 0 1.25rem;
+      color: var(--muted);
+      max-width: 66ch;
+    }}
+    .page-body li {{ margin-bottom: 0.4rem; }}
+    .page-body strong {{ color: var(--ink); }}
+    .hero-intro, .section {{
+      margin-bottom: 2.25rem;
+    }}
+    .hero-intro {{
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 0.9rem;
-      padding: 1.25rem;
+      border-radius: 8px;
+      padding: 1.5rem 1.75rem;
     }}
-    .feature-card h3, .step-card h3 {{ margin-top: 0; color: var(--ink); }}
+    .feature-grid, .process-grid, .grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 1.15rem;
+      margin: 1.35rem 0 2rem;
+    }}
+    .feature-card, .step-card, .card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.35rem;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }}
+    .feature-card:hover, .step-card:hover, .card:hover {{
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }}
+    .feature-card h3, .step-card h3, .card h3 {{ margin-top: 0; }}
+    .feature-card p, .step-card p, .card p {{ margin-bottom: 0; }}
+    .cta-box, .cta-panel, .contact-details {{
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin: 1.75rem 0;
+    }}
+    .btn, .cta-link {{
+      display: inline-block;
+      background: var(--accent);
+      color: var(--accent-ink) !important;
+      padding: 0.65rem 1.15rem;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      margin-top: 0.4rem;
+    }}
+    .btn:hover, .cta-link:hover {{ opacity: 0.9; text-decoration: none; }}
     .faq-list {{
       display: grid;
-      gap: 0.75rem;
-      margin: 1.5rem 0;
+      gap: 0.7rem;
+      margin: 1.25rem 0;
     }}
-    .faq-list details {{
+    .faq-list details, .page-body details {{
       border: 1px solid var(--border);
-      border-radius: 0.75rem;
-      padding: 0.9rem 1.1rem;
-      background: var(--bg);
+      border-radius: 8px;
+      padding: 0.95rem 1.15rem;
+      background: var(--surface);
+      margin-bottom: 0.65rem;
     }}
-    .faq-list summary {{
+    .faq-list summary, .page-body summary {{
       cursor: pointer;
       font-weight: 600;
       color: var(--ink);
     }}
+    .page-body table {{
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1.5rem 0;
+      font-size: 0.92rem;
+    }}
+    .page-body th, .page-body td {{
+      text-align: left;
+      padding: 0.75rem 0.9rem;
+      border-bottom: 1px solid var(--border);
+    }}
+    .page-body th {{
+      color: var(--ink);
+      font-weight: 600;
+      background: var(--surface);
+    }}
+    .page-body td {{ color: var(--muted); }}
     .svc-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
       gap: 1.15rem;
     }}
     .svc-card {{
       display: flex;
       flex-direction: column;
-      background: #ffffff;
+      background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 0.9rem;
-      padding: 1.35rem;
+      border-radius: 8px;
+      padding: 1.4rem;
       color: inherit;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
       transition: border-color 0.15s ease, transform 0.15s ease;
     }}
     .svc-card:hover {{
@@ -334,20 +547,24 @@ def render_full_page_html(
       text-decoration: none;
     }}
     .svc-tag {{
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--accent);
       margin-bottom: 0.4rem;
     }}
-    .svc-card h3 {{ margin: 0 0 0.45rem; color: var(--ink); font-size: 1.1rem; }}
-    .svc-card p {{ margin: 0 0 1rem; font-size: 0.9rem; color: var(--muted); flex: 1; }}
-    .svc-more {{ font-size: 0.85rem; font-weight: 600; color: var(--accent); }}
+    .svc-card h3 {{
+      font-family: var(--font-display);
+      margin: 0 0 0.45rem;
+      color: var(--ink);
+      font-size: 1.2rem;
+    }}
+    .svc-card p {{ margin: 0 0 1rem; font-size: 0.92rem; color: var(--muted); flex: 1; }}
+    .svc-more {{ font-size: 0.86rem; font-weight: 600; color: var(--accent); }}
     .cta-band {{
-      background: linear-gradient(135deg, #312e81 0%, #1e1b4b 100%);
-      color: #ffffff;
-      padding: 3rem 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
     }}
     .cta-inner {{
       display: flex;
@@ -356,11 +573,17 @@ def render_full_page_html(
       justify-content: space-between;
       gap: 1.5rem;
     }}
-    .cta-band h2 {{ margin: 0 0 0.4rem; color: #ffffff; }}
-    .cta-band p {{ margin: 0; color: #c7d2fe; max-width: 560px; }}
+    .cta-band h2 {{
+      font-family: var(--font-display);
+      margin: 0 0 0.35rem;
+      color: var(--ink);
+      font-size: 1.75rem;
+    }}
+    .cta-band p {{ margin: 0; color: var(--muted); max-width: 560px; }}
     .site-footer {{
-      background: #0b1120;
-      color: #94a3b8;
+      background: var(--bg);
+      color: var(--muted);
+      border-top: 1px solid var(--border);
       padding: 3rem 0 2rem;
       font-size: 0.88rem;
     }}
@@ -370,11 +593,12 @@ def render_full_page_html(
       gap: 2rem;
       margin-bottom: 2rem;
     }}
-    .site-footer h4 {{ color: #ffffff; margin: 0 0 0.75rem; font-size: 0.95rem; }}
+    .site-footer h4 {{ color: var(--ink); margin: 0 0 0.75rem; font-size: 0.95rem; }}
     .site-footer ul {{ list-style: none; padding: 0; margin: 0; display: grid; gap: 0.45rem; }}
-    .site-footer a {{ color: #cbd5e1; }}
+    .site-footer a {{ color: var(--muted); }}
+    .site-footer a:hover {{ color: var(--ink); }}
     .footer-bottom {{
-      border-top: 1px solid rgba(148, 163, 184, 0.18);
+      border-top: 1px solid var(--border);
       padding-top: 1.25rem;
       display: flex;
       flex-wrap: wrap;
@@ -392,6 +616,13 @@ def render_full_page_html(
         {"".join(nav_links)}
         <a class="cta-phone" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
       </nav>
+      <details class="mobile-nav">
+        <summary>Menu</summary>
+        <div class="mobile-menu">
+          {"".join(nav_links)}
+          <a class="cta-phone" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -406,30 +637,31 @@ def render_full_page_html(
   {services_band if page.page_type == WebsitePageType.HOME else ""}
   {cta_band}
 
-  <footer class="site-footer">
+  <footer class="site-footer" itemscope itemtype="https://schema.org/LocalBusiness">
     <div class="container">
       <div class="footer-grid">
         <div>
-          <h4>{esc_name}</h4>
-          <p style="margin:0 0 0.5rem;">Serving {esc_loc}</p>
-          <p style="margin:0;"><a href="tel:{html.escape(tel_digits)}">{esc_phone}</a></p>
+          <h4 itemprop="name">{esc_name}</h4>
+          <p style="margin:0 0 0.45rem;" itemprop="areaServed">{esc_loc}</p>
+          <p style="margin:0 0 0.45rem;"><a href="tel:{html.escape(tel_digits)}" itemprop="telephone">{esc_phone}</a></p>
+          <p style="margin:0;"><a href="{html.escape(map_url, quote=True)}" target="_blank" rel="noopener noreferrer">See the area</a></p>
         </div>
         <div>
           <h4>Services</h4>
           <ul>{footer_services}</ul>
         </div>
         <div>
-          <h4>Company</h4>
+          <h4>Pages</h4>
           <ul>
             <li><a href="{html.escape(_href(home_page))}">Home</a></li>
-            <li><a href="{html.escape(_href(about_page))}">About Us</a></li>
+            <li><a href="{html.escape(_href(about_page))}">About</a></li>
             <li><a href="{html.escape(_href(contact_page))}">Contact</a></li>
             <li><a href="{html.escape(_href(privacy_page))}">Privacy Policy</a></li>
           </ul>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>&copy; {esc_name}. All rights reserved.</span>
+        <span>&copy; {esc_name}</span>
         <span><a href="{html.escape(_href(privacy_page))}">Privacy Policy</a></span>
       </div>
     </div>
@@ -440,7 +672,7 @@ def render_full_page_html(
 
 
 def export_website_zip(website: WebsiteBuildOutput) -> bytes:
-    """Package all pages into a static multi-page ZIP bundle with relative links."""
+    """Package all pages, sitemap.xml, and robots.txt into a static multi-page ZIP bundle."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for page in website.pages:
@@ -452,6 +684,7 @@ def export_website_zip(website: WebsiteBuildOutput) -> bytes:
                 client_phone=website.client_phone,
                 language_code=website.language_code,
                 relative_links=True,
+                design_theme=website.design_theme,
             )
             if page.page_type == WebsitePageType.HOME:
                 arcname = "index.html"
@@ -460,4 +693,6 @@ def export_website_zip(website: WebsiteBuildOutput) -> bytes:
             else:
                 arcname = f"{page.slug}/index.html"
             zf.writestr(arcname, rel_html.encode("utf-8"))
+        zf.writestr("sitemap.xml", build_sitemap_xml(website).encode("utf-8"))
+        zf.writestr("robots.txt", build_robots_txt().encode("utf-8"))
     return buf.getvalue()

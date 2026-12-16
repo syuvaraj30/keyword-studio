@@ -199,6 +199,23 @@ export interface WebsiteSummaryItem {
   created_at: string;
 }
 
+export interface DesignThemeSpec {
+  palette_id: string;
+  palette_name: string;
+  trade: string;
+  site_kind: string;
+  bg: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  accent: string;
+  accent_ink: string;
+  is_dark: boolean;
+  display_font: string;
+  body_font: string;
+  fonts_url: string;
+}
+
 export interface WebsiteBuildOutput {
   website_id: string;
   run_id: string | null;
@@ -217,6 +234,7 @@ export interface WebsiteBuildOutput {
   privacy_policy_url: string;
   llm_model: string;
   selected_keywords_count: number;
+  design_theme?: DesignThemeSpec | null;
   pages: ValidatedWebsitePage[];
   validation_warnings: string[];
   created_at: string;

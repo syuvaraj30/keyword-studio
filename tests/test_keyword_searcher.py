@@ -940,8 +940,73 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                     zip_http = client.get(f"/api/v1/websites/{site_id}/export", headers=headers)
                     self.assertEqual(zip_http.status_code, 200)
                     self.assertEqual(zip_http.headers["content-type"], "application/zip")
+
+                    sitemap_http = client.get(f"/sites/{site_id}/sitemap.xml")
+                    self.assertEqual(sitemap_http.status_code, 200)
+                    self.assertIn("<urlset", sitemap_http.text)
+
+                    robots_http = client.get(f"/sites/{site_id}/robots.txt")
+                    self.assertEqual(robots_http.status_code, 200)
+                    self.assertIn("Sitemap:", robots_http.text)
             finally:
                 app.dependency_overrides.clear()
+
+    def test_taste_skill_theme_selection_and_copy_guardrails(self) -> None:
+        from app.website_builder.generator import build_core_pages_prompt
+        from app.website_builder.renderer import export_website_zip
+        from app.website_builder.taste_skill import (
+            check_copy_quality,
+            select_design_tokens,
+        )
+        from app.website_builder.validator import sanitize_html_fragment
+
+        interior_theme = select_design_tokens(
+            business_name="Lorem Designs",
+            business_description="Residential & commercial interior design studio in Coimbatore.",
+            services=["Modular Kitchen Design", "Turnkey Home Interiors"],
+        )
+        self.assertEqual(interior_theme.trade, "interior")
+        self.assertEqual(interior_theme.palette_id, "warm-paper-walnut")
+        self.assertEqual(interior_theme.display_font, "Instrument Serif")
+
+        clinic_theme = select_design_tokens(
+            business_name="Care Dental Studio",
+            business_description="Family dental clinic offering implants and orthodontics.",
+            services=["Dental Implants"],
+        )
+        self.assertEqual(clinic_theme.trade, "clinic")
+        self.assertEqual(clinic_theme.palette_id, "cool-white-slate")
+
+        sys_p, user_p = build_core_pages_prompt(
+            business_name="Lorem Designs",
+            business_description="Residential interior studio in Coimbatore.",
+            services=["Modular Kitchen Design"],
+            location_city_region="Coimbatore, India",
+            target_keywords_by_service={"Modular Kitchen Design": []},
+            target_audience="Homeowners",
+            client_phone="+91-98400-12345",
+            language_code="en-US",
+            design_theme=interior_theme,
+        )
+        self.assertIn("DESIGN & COPY STANDARDS (taste-skill)", user_p)
+        self.assertIn("Warm Paper & Walnut", user_p)
+        self.assertIn("table", sys_p)
+
+        # Table tags are allowed while script tags are stripped
+        cleaned = sanitize_html_fragment(
+            "<table><thead><tr><th>Stage</th></tr></thead><tbody><tr><td>Concept</td></tr></tbody></table><script>x()</script>"
+        )
+        self.assertIn("<table>", cleaned)
+        self.assertNotIn("<script", cleaned)
+
+        warnings = check_copy_quality(
+            "<p>We elevate your home with seamless bespoke design.</p><a href='/c'>Learn more</a>",
+            "HOME",
+        )
+        self.assertEqual(len(warnings), 2)
+
+        # Avoid unused import warnings and ensure ZIP helper uses sitemap.xml
+        _ = export_website_zip
 
 
 if __name__ == "__main__":

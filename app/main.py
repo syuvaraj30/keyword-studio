@@ -55,7 +55,11 @@ from app.storage.db import DatabaseStore
 from app.storage.export import export_run_csv, export_run_json
 from app.website_builder.generator import GeminiWebsiteGenerator, WebsitePageGenerator
 from app.website_builder.pipeline import build_website
-from app.website_builder.renderer import export_website_zip
+from app.website_builder.renderer import (
+    build_robots_txt,
+    build_sitemap_xml,
+    export_website_zip,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -694,6 +698,38 @@ async def serve_published_service_page(
     if page is None:
         raise HTTPException(status_code=404, detail="Service page not found.")
     return HTMLResponse(content=page.full_html)
+
+
+@app.get("/sites/{website_id}/sitemap.xml", include_in_schema=False)
+async def serve_published_sitemap(
+    website_id: UUID,
+    request: Request,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    origin = str(request.base_url).rstrip("/")
+    return Response(
+        content=build_sitemap_xml(website, base_origin=origin),
+        media_type="application/xml",
+    )
+
+
+@app.get("/sites/{website_id}/robots.txt", include_in_schema=False)
+async def serve_published_robots(
+    website_id: UUID,
+    request: Request,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    origin = str(request.base_url).rstrip("/")
+    return Response(
+        content=build_robots_txt(f"{origin}/sites/{website_id}/sitemap.xml"),
+        media_type="text/plain",
+    )
 
 
 @app.get("/sites/{website_id}/{page_slug}", include_in_schema=False)
