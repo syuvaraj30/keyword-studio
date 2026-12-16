@@ -190,12 +190,16 @@ class SerperSerpProvider:
             "Content-Type": "application/json",
         }
         gl = country_code.strip().lower()
+        cc_upper = country_code.strip().upper()
+        location_name = COUNTRY_LOCATION_MAP.get(cc_upper, (0, ""))[1]
         hl = primary_language_subtag(language_code)
 
         async def _query_one(q: str) -> SerpInsightsSummary:
             body: dict[str, Any] = {"q": q, "hl": hl}
             if gl and gl != "global":
                 body["gl"] = gl
+            if location_name:
+                body["location"] = location_name
             resp = await self.http_client.post(
                 url,
                 json=body,
@@ -231,7 +235,7 @@ class SerperSerpProvider:
                 organic_count = len(data.get("organic") or [])
                 query_warnings.append(
                     f"Serper returned 0 PAA and 0 relatedSearches for '{q}' "
-                    f"(gl={gl or 'default'}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
+                    f"(gl={gl or 'default'}, location={location_name or 'default'}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
                 )
 
             return SerpInsightsSummary(
@@ -274,19 +278,25 @@ class SerpApiSerpProvider:
 
         url = f"{self.settings.serpapi_base_url.rstrip('/')}/search.json"
         gl = country_code.strip().lower() or "us"
+        cc_upper = country_code.strip().upper()
+        location_name = COUNTRY_LOCATION_MAP.get(cc_upper, (0, ""))[1]
         hl = primary_language_subtag(language_code)
 
-        summaries: list[SerpInsightsSummary] = []
-        for q in cleaned:
+        async def _query_one(q: str) -> SerpInsightsSummary:
+            params: dict[str, str] = {
+                "engine": "google",
+                "q": q,
+                "hl": hl,
+                "api_key": self.api_key,
+            }
+            if gl != "global":
+                params["gl"] = gl
+            if location_name:
+                params["location"] = location_name
             resp = await self.http_client.get(
                 url,
-                params={
-                    "engine": "google",
-                    "q": q,
-                    "gl": gl,
-                    "hl": hl,
-                    "api_key": self.api_key,
-                },
+                params=params,
+                timeout=15.0,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -310,16 +320,15 @@ class SerpApiSerpProvider:
                 for item in data.get("related_searches", [])
                 if isinstance(item, dict) and (item.get("query") or "").strip()
             ]
-            summaries.append(
-                SerpInsightsSummary(
-                    provider=self.provider_name,
-                    verified=True,
-                    queried_seeds=[q],
-                    people_also_ask=paa,
-                    people_also_search_for=pasf,
-                )
+            return SerpInsightsSummary(
+                provider=self.provider_name,
+                verified=True,
+                queried_seeds=[q],
+                people_also_ask=paa,
+                people_also_search_for=pasf,
             )
 
+        summaries = list(await asyncio.gather(*(_query_one(q) for q in cleaned)))
         return merge_serp_insights(summaries, provider_name=self.provider_name, verified=True)
 
 
