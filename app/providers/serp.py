@@ -46,6 +46,8 @@ def merge_serp_insights(
     seen_pasf: set[str] = set()
     warnings: list[str] = []
     seen_warnings: set[str] = set()
+    autocomplete: list[str] = []
+    seen_ac: set[str] = set()
 
     for summary in summaries:
         for seed in summary.queried_seeds:
@@ -66,6 +68,12 @@ def merge_serp_insights(
                 seen_pasf.add(norm_rel)
                 pasf_items.append(item)
 
+        for sug in summary.autocomplete_suggestions:
+            norm_s = " ".join(sug.lower().split())
+            if norm_s and norm_s not in seen_ac:
+                seen_ac.add(norm_s)
+                autocomplete.append(sug)
+
         for w in summary.warnings:
             if w and w not in seen_warnings:
                 seen_warnings.add(w)
@@ -77,8 +85,47 @@ def merge_serp_insights(
         queried_seeds=queried_seeds,
         people_also_ask=paa_items,
         people_also_search_for=pasf_items,
+        autocomplete_suggestions=autocomplete,
         warnings=warnings,
     )
+
+
+async def fetch_google_autocomplete(
+    http_client: httpx.AsyncClient,
+    queries: list[str],
+    country_code: str,
+    language_code: str,
+    max_results: int = 24,
+) -> list[str]:
+    """Fetch real Google Autocomplete suggestions (free, no API key required)."""
+    gl = country_code.strip().lower() or "us"
+    hl = primary_language_subtag(language_code)
+    suggestions: list[str] = []
+    seen: set[str] = set()
+
+    for q in queries[:3]:
+        cleaned = " ".join(q.split())
+        if not cleaned:
+            continue
+        try:
+            resp = await http_client.get(
+                "https://suggestqueries.google.com/complete/search",
+                params={"client": "firefox", "q": cleaned, "gl": gl, "hl": hl},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            if isinstance(payload, list) and len(payload) > 1 and isinstance(payload[1], list):
+                for item in payload[1]:
+                    if isinstance(item, str):
+                        s = " ".join(item.split())
+                        if s and s.lower() not in seen:
+                            seen.add(s.lower())
+                            suggestions.append(s)
+                            if len(suggestions) >= max_results:
+                                return suggestions
+        except Exception as exc:
+            logger.debug("Google Autocomplete lookup failed for %r: %s", cleaned, exc)
+    return suggestions
 
 
 class NoSerpProvider:
@@ -144,7 +191,7 @@ class SerperSerpProvider:
         for q in cleaned:
             resp = await self.http_client.post(
                 url,
-                json={"q": q, "gl": gl, "hl": hl},
+                json={"q": q, "gl": gl, "hl": hl, "num": 10},
                 headers=headers,
             )
             resp.raise_for_status()
@@ -170,6 +217,15 @@ class SerperSerpProvider:
                 rel_q = item.strip() if isinstance(item, str) else ((item.get("query") or item.get("title") or "").strip() if isinstance(item, dict) else "")
                 if rel_q:
                     pasf.append(PeopleAlsoSearchForItem(query=rel_q, source_query=q))
+
+            query_warnings: list[str] = []
+            if not paa and not pasf:
+                organic_count = len(data.get("organic") or [])
+                query_warnings.append(
+                    f"Serper returned 0 PAA and 0 relatedSearches for '{q}' "
+                    f"(gl={gl}, hl={hl}, keys={list(data.keys())}, organic={organic_count})."
+                )
+
             summaries.append(
                 SerpInsightsSummary(
                     provider=self.provider_name,
@@ -177,6 +233,7 @@ class SerperSerpProvider:
                     queried_seeds=[q],
                     people_also_ask=paa,
                     people_also_search_for=pasf,
+                    warnings=query_warnings,
                 )
             )
 

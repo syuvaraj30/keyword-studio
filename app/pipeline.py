@@ -29,6 +29,7 @@ from app.providers.noop import NoMetricsProvider
 from app.providers.serp import (
     NoSerpProvider,
     SerpInsightsProvider,
+    fetch_google_autocomplete,
     merge_serp_insights,
 )
 from app.storage.db import DatabaseStore
@@ -51,6 +52,7 @@ async def fetch_serp_with_cache(
     country_code: str,
     language_code: str,
     serp_provider: Optional[SerpInsightsProvider] = None,
+    http_client: Optional[httpx.AsyncClient] = None,
     db_store: Optional[DatabaseStore] = None,
 ) -> SerpInsightsSummary:
     """Fetch live Google PAA & PASF insights with optional SQLite caching."""
@@ -59,6 +61,15 @@ async def fetch_serp_with_cache(
     cleaned = list(dict.fromkeys(" ".join(q.split()) for q in queries if q.strip()))
     if not cleaned:
         return SerpInsightsSummary(provider=provider_name, verified=(provider_name != "none"))
+
+    autocomplete: list[str] = []
+    if http_client is not None and provider_name != "none":
+        autocomplete = await fetch_google_autocomplete(
+            http_client=http_client,
+            queries=cleaned,
+            country_code=country_code,
+            language_code=language_code,
+        )
 
     if provider_name == "none":
         return await provider.fetch_serp_insights(cleaned, country_code, language_code)
@@ -89,7 +100,12 @@ async def fetch_serp_with_cache(
                 summary=fresh,
             )
 
-    return merge_serp_insights(parts, provider_name=provider_name, verified=True)
+    merged = merge_serp_insights(parts, provider_name=provider_name, verified=True)
+    if autocomplete:
+        merged.autocomplete_suggestions = list(
+            dict.fromkeys([*merged.autocomplete_suggestions, *autocomplete])
+        )
+    return merged
 
 
 async def run_keyword_research(
@@ -350,6 +366,7 @@ async def run_keyword_research(
                 country_code=business_info.location_country_code,
                 language_code=business_info.language_code,
                 serp_provider=serp_provider,
+                http_client=client,
                 db_store=db_store,
             )
         except Exception as exc:

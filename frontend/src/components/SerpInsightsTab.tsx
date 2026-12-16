@@ -27,6 +27,7 @@ export function SerpInsightsTab({
   const insights = run.serp_insights;
   const paaList = insights?.people_also_ask || [];
   const pasfList = insights?.people_also_search_for || [];
+  const autocompleteList = insights?.autocomplete_suggestions || [];
 
   const [queryInput, setQueryInput] = useState(
     run.localization.seed_keywords[0] || run.keywords[0]?.keyword_text || ""
@@ -146,6 +147,15 @@ export function SerpInsightsTab({
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Diagnostics / Warnings */}
+      {insights?.warnings && insights.warnings.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-xs text-slate-700">
+          {insights.warnings.map((w, i) => (
+            <p key={i}>{w}</p>
+          ))}
         </div>
       )}
 
@@ -363,6 +373,54 @@ export function SerpInsightsTab({
           </div>
         </section>
       </div>
+
+      {/* Free Google Autocomplete Suggestions */}
+      {autocompleteList.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-indigo-600" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                Google Autocomplete Suggestions
+              </h3>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                {autocompleteList.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyList("autocomplete", autocompleteList)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              {copiedKey === "autocomplete" ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" /> Copy all
+                </>
+              )}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {autocompleteList.map((sug) => (
+              <button
+                key={sug}
+                type="button"
+                disabled={isLoading}
+                onClick={() => {
+                  setQueryInput(sug);
+                  void runLookup(sug);
+                }}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+              >
+                {sug}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

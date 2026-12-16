@@ -63,7 +63,10 @@ def get_settings() -> Settings:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    http_client = httpx.AsyncClient(timeout=settings.request_timeout_seconds)
+    http_client = httpx.AsyncClient(
+        timeout=settings.request_timeout_seconds,
+        follow_redirects=True,
+    )
     db_store = DatabaseStore(
         db_path=settings.database_url,
         cache_ttl_hours=settings.cache_ttl_hours,
@@ -492,6 +495,7 @@ async def lookup_serp_for_run(
             country_code=country,
             language_code=language,
             serp_provider=serp_provider,
+            http_client=http_client,
             db_store=db_store,
         )
     except httpx.HTTPStatusError as exc:
@@ -520,6 +524,7 @@ async def fetch_standalone_serp_insights(
             country_code=(payload.country_code or "US").upper(),
             language_code=payload.language_code or "en-US",
             serp_provider=serp_provider,
+            http_client=http_client,
             db_store=db_store,
         )
     except httpx.HTTPStatusError as exc:

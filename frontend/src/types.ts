@@ -102,6 +102,7 @@ export interface SerpInsightsSummary {
   queried_seeds: string[];
   people_also_ask: PeopleAlsoAskItem[];
   people_also_search_for: PeopleAlsoSearchForItem[];
+  autocomplete_suggestions?: string[];
   warnings: string[];
 }
 

@@ -292,6 +292,7 @@ class SerpInsightsSummary(BaseModel):
     queried_seeds: list[str] = Field(default_factory=list)
     people_also_ask: list[PeopleAlsoAskItem] = Field(default_factory=list)
     people_also_search_for: list[PeopleAlsoSearchForItem] = Field(default_factory=list)
+    autocomplete_suggestions: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
