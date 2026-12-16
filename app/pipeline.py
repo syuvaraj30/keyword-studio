@@ -113,6 +113,43 @@ async def fetch_serp_with_cache(
         autocomplete = await ac_task
 
     merged = merge_serp_insights(parts, provider_name=provider_name, verified=True)
+
+    # If target region (e.g. IN) returned 0 PAA & 0 PASF, supplement with a single US fallback query
+    if (
+        not merged.people_also_ask
+        and not merged.people_also_search_for
+        and country_code.strip().upper() != "US"
+    ):
+        fallback_q = cleaned[-1]
+        us_cached: dict[str, SerpInsightsSummary] = {}
+        if db_store is not None:
+            us_cached = await db_store.get_cached_serp(
+                provider=provider_name,
+                country_code="US",
+                language_code="en-US",
+                queries=[fallback_q],
+            )
+        if fallback_q.lower() in us_cached:
+            us_res = us_cached[fallback_q.lower()]
+        else:
+            us_res = await provider.fetch_serp_insights(
+                queries=[fallback_q],
+                country_code="US",
+                language_code="en-US",
+            )
+            if db_store is not None and us_res.verified:
+                await db_store.put_cached_serp(
+                    provider=provider_name,
+                    country_code="US",
+                    language_code="en-US",
+                    summary=us_res,
+                )
+        if us_res.people_also_ask or us_res.people_also_search_for:
+            merged = merge_serp_insights([merged, us_res], provider_name=provider_name, verified=True)
+            merged.warnings.append(
+                f"Region {country_code.upper()} returned 0 PAA/relatedSearches; supplemented with live US Google SERP results for '{fallback_q}'."
+            )
+
     if autocomplete:
         merged.autocomplete_suggestions = list(
             dict.fromkeys([*merged.autocomplete_suggestions, *autocomplete])
@@ -381,7 +418,8 @@ async def run_keyword_research(
             dict.fromkeys(
                 [
                     *non_brand_seeds[:1],
-                    *(question_or_topic_kw[:1] or [cost_probe]),
+                    *question_or_topic_kw[:1],
+                    cost_probe,
                     *broad_non_brand[:2],
                     *seed_keywords[:2],
                 ]
