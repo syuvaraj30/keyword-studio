@@ -55,6 +55,8 @@ ALLOWED_TAGS = {
     "dl",
     "dt",
     "dd",
+    "details",
+    "summary",
 }
 
 VOID_TAGS = {"br", "hr"}

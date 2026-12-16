@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, Optional, Protocol
@@ -167,7 +168,7 @@ class GeminiKeywordClient:
         self.client = genai.Client(
             api_key=api_key,
             http_options={
-                "timeout": int(self.settings.request_timeout_seconds * 1000),
+                "timeout": min(25000, int(self.settings.request_timeout_seconds * 1000)),
                 "retry_options": {"attempts": 1},
             },
         )
@@ -188,56 +189,62 @@ class GeminiKeywordClient:
         tools: Optional[list[dict[str, str]]] = None,
     ):
         last_exc: Optional[Exception] = None
-        for model_name in self._model_candidates(primary_model):
-            try:
-                res = await self.client.aio.interactions.create(
-                    model=model_name,
-                    input=input_text,
-                    system_instruction=system_instruction,
-                    generation_config={"temperature": temperature},
-                    response_format={
-                        "type": "text",
-                        "mime_type": "application/json",
-                        "schema": schema,
-                    },
-                    tools=tools,
-                    store=False,
-                )
-                self.last_used_model = model_name
-                return res
-            except Exception as exc:
-                last_exc = exc
-                err_str = str(exc)
-                # If url_context caused failure, retry same model without tools first
-                if tools:
-                    logger.warning(
-                        "Gemini call with url_context on %s failed (%s); retrying without tools.",
-                        model_name,
-                        exc,
-                    )
-                    try:
-                        res = await self.client.aio.interactions.create(
-                            model=model_name,
-                            input=input_text,
-                            system_instruction=system_instruction,
-                            generation_config={"temperature": temperature},
-                            response_format={
-                                "type": "text",
-                                "mime_type": "application/json",
-                                "schema": schema,
-                            },
-                            store=False,
-                        )
-                        self.last_used_model = model_name
-                        return res
-                    except Exception as no_tool_exc:
-                        last_exc = no_tool_exc
-                        err_str = str(no_tool_exc)
+        candidates = self._model_candidates(primary_model)
+        # Pass 1 tries full candidate chain; Pass 2 retries fast flash-lite models once after brief pause
+        passes = [candidates, [m for m in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite") if m in candidates] or candidates[:2]]
 
-                if any(code in err_str for code in ("503", "429", "service_unavailable", "high demand", "timed out")):
-                    logger.warning("Model %s unavailable (%s); trying fallback model.", model_name, exc)
-                    continue
-                raise
+        for pass_idx, model_list in enumerate(passes):
+            if pass_idx > 0:
+                await asyncio.sleep(1.5)
+            for model_name in model_list:
+                try:
+                    res = await self.client.aio.interactions.create(
+                        model=model_name,
+                        input=input_text,
+                        system_instruction=system_instruction,
+                        generation_config={"temperature": temperature},
+                        response_format={
+                            "type": "text",
+                            "mime_type": "application/json",
+                            "schema": schema,
+                        },
+                        tools=tools,
+                        store=False,
+                    )
+                    self.last_used_model = model_name
+                    return res
+                except Exception as exc:
+                    last_exc = exc
+                    err_str = str(exc)
+                    if tools:
+                        logger.warning(
+                            "Gemini call with url_context on %s failed (%s); retrying without tools.",
+                            model_name,
+                            exc,
+                        )
+                        try:
+                            res = await self.client.aio.interactions.create(
+                                model=model_name,
+                                input=input_text,
+                                system_instruction=system_instruction,
+                                generation_config={"temperature": temperature},
+                                response_format={
+                                    "type": "text",
+                                    "mime_type": "application/json",
+                                    "schema": schema,
+                                },
+                                store=False,
+                            )
+                            self.last_used_model = model_name
+                            return res
+                        except Exception as no_tool_exc:
+                            last_exc = no_tool_exc
+                            err_str = str(no_tool_exc)
+
+                    if any(code in err_str for code in ("503", "429", "service_unavailable", "high demand", "timed out")):
+                        logger.warning("Model %s unavailable (%s); trying fallback model.", model_name, exc)
+                        continue
+                    raise
 
         if last_exc is not None:
             raise last_exc

@@ -41,14 +41,24 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
   );
 
   const defaultServices = useMemo(() => {
+    const ignored = /brand|reputation|guide|cost|pricing|informational|faq|question/i;
     const svcClusters = run.clusters
       .filter(
         (c) =>
-          c.recommended_channel === "SEO_SERVICE_PAGE" || c.recommended_channel === "BOTH"
+          (c.recommended_channel === "SEO_SERVICE_PAGE" || c.recommended_channel === "BOTH") &&
+          !ignored.test(c.cluster_name)
       )
       .map((c) => c.cluster_name);
-    const list = svcClusters.length > 0 ? svcClusters : run.clusters.map((c) => c.cluster_name);
-    return Array.from(new Set(list)).slice(0, 6).join(", ");
+    const fallbackClusters = run.clusters
+      .filter((c) => !ignored.test(c.cluster_name))
+      .map((c) => c.cluster_name);
+    const list =
+      svcClusters.length > 0
+        ? svcClusters
+        : fallbackClusters.length > 0
+        ? fallbackClusters
+        : run.clusters.map((c) => c.cluster_name);
+    return Array.from(new Set(list)).slice(0, 5).join(", ");
   }, [run.clusters]);
 
   const [servicesText, setServicesText] = useState(defaultServices);

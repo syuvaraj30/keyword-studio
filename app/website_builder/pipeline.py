@@ -121,14 +121,23 @@ async def build_website(
             ]
 
         if not services:
-            # Derive services from SEO_SERVICE_PAGE / BOTH cluster names if user didn't pass services
+            import re
+
+            ignored = re.compile(
+                r"brand|reputation|guide|cost|pricing|informational|faq|question",
+                re.IGNORECASE,
+            )
             derived_clusters = [
                 c.cluster_name
                 for c in run.clusters
                 if c.recommended_channel
                 in (RecommendedChannel.SEO_SERVICE_PAGE, RecommendedChannel.BOTH)
+                and not ignored.search(c.cluster_name)
             ]
-            services = (derived_clusters or [c.cluster_name for c in run.clusters])[:6]
+            fallback_clusters = [
+                c.cluster_name for c in run.clusters if not ignored.search(c.cluster_name)
+            ]
+            services = (derived_clusters or fallback_clusters or [c.cluster_name for c in run.clusters])[:5]
 
     if not business_name or not business_description:
         raise ValueError(

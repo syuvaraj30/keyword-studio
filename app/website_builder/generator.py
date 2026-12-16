@@ -45,16 +45,20 @@ def build_core_pages_prompt(
     )
 
     system_prompt = (
-        "You are an expert conversion copywriter and technical SEO web architect. "
-        "Return ONLY valid JSON matching the exact schema requested. "
-        "Generate clean semantic HTML fragments for `html_content` using ONLY safe tags "
-        "(section, h1, h2, h3, p, ul, ol, li, strong, em, a, div, article, blockquote, span). "
-        "NEVER include <html>, <head>, <body>, <script>, <iframe>, <style>, or inline event handlers "
-        "(onclick/onload). Ground all claims strictly in the provided business profile—never invent "
-        "awards, fake testimonials, certifications, or fabricated stats."
+        "You are an expert conversion copywriter and technical SEO web architect building a "
+        "complete, modern business website—NOT a raw keyword list or thin blog post. "
+        "Write natural, persuasive, customer-facing website copy that weaves target keywords smoothly "
+        "into headings and body copy. Return ONLY valid JSON matching the exact schema requested. "
+        "Generate rich semantic HTML sections for `html_content` using ONLY safe tags "
+        "(section, div, h1, h2, h3, p, ul, ol, li, strong, em, a, blockquote, span, details, summary). "
+        "You may use these layout CSS classes: `hero-intro`, `feature-grid`, `feature-card`, "
+        "`process-grid`, `step-card`, `faq-list`, `cta-box`, `btn`, `badge`. "
+        "NEVER include <html>, <head>, <body>, <script>, <iframe>, <style>, or inline event handlers. "
+        "Ground all facts strictly in the provided business profile—never invent fake awards, "
+        "fake customer testimonials, or unverified numbers."
     )
 
-    user_prompt = f"""Build a complete, SEO-optimized multi-page website structure for the following business in language `{language_code}`:
+    user_prompt = f"""Build a complete, agency-grade multi-page business website for `{business_name}` in language `{language_code}`:
 
 business_name: {business_name}
 business_description: {business_description}
@@ -66,18 +70,29 @@ target_keywords_by_service_json:
 {target_keywords_by_service_json}
 
 Generate the `pages` array covering ALL of the following:
-1. One `HOME` page (`service_name`: null, `slug`: "index"): overview of `{business_name}`, location `{location_city_region}`, value proposition, and core services with clear CTAs.
-2. Dedicated `SERVICE` pages: exactly ONE `SERVICE` page per item in `services_json` (`service_name` MUST match the exact service string from `services_json`), targeting that service's keywords naturally in headings and copy.
-3. One `ABOUT` page (`service_name`: null, `slug`: "about"): company story & approach strictly grounded in `{business_description}` and serving `{target_audience}` in `{location_city_region}`.
-4. One `CONTACT` page (`service_name`: null, `slug`: "contact"): clear contact section displaying the exact phone `{client_phone}` (with `tel:` link) and service area `{location_city_region}`.
-5. One `PRIVACY_POLICY` page (`service_name`: null, `slug`: "privacy-policy"): standard website privacy policy referencing `{business_name}` and contact phone `{client_phone}` for data inquiries.
+1. One `HOME` page (`service_name`: null, `slug`: "index"):
+   - Welcoming value-proposition section introducing `{business_name}` in `{location_city_region}` for `{target_audience}` (using `<section class="hero-intro">`).
+   - "Why Choose {business_name}" section with 3 `<div class="feature-card">` highlights inside `<div class="feature-grid">`.
+   - "How We Work" 3-step process inside `<div class="process-grid">` with `<div class="step-card">`.
+   - Helpful 3-question FAQ using `<div class="faq-list"><details><summary>...</summary><p>...</p></details></div>`.
+2. Dedicated `SERVICE` pages: exactly ONE `SERVICE` page per item in `services_json` (`service_name` MUST match the exact service string from `services_json`):
+   - Clear customer-focused overview of that service in `{location_city_region}`.
+   - "What's Included / Key Benefits" (`<div class="feature-grid">` with 3-4 `<div class="feature-card">` items).
+   - "Who This Service Is For" tailored to `{target_audience}`.
+   - 2-3 service-specific FAQs (`<div class="faq-list"><details>...`) and a consultation CTA linking to `tel:{client_phone}`.
+3. One `ABOUT` page (`service_name`: null, `slug`: "about"):
+   - Company mission, expertise, and client-first approach grounded strictly in `{business_description}` serving `{location_city_region}`.
+4. One `CONTACT` page (`service_name`: null, `slug`: "contact"):
+   - Consultation & inquiry section displaying exact phone `{client_phone}` (with `tel:` link), service area `{location_city_region}`, and what happens after a client reaches out.
+5. One `PRIVACY_POLICY` page (`service_name`: null, `slug`: "privacy-policy"):
+   - Clear standard privacy policy for `{business_name}` referencing `{client_phone}` and `{location_city_region}`.
 
-Formatting rules per page:
-- `title`: compelling SEO title (under 65 chars) incorporating `primary_keyword` and `{business_name}` / `{location_city_region}` where natural.
+Per-page JSON rules:
+- `title`: crisp SEO title (<= 65 chars).
 - `meta_description`: persuasive SEO summary (120-160 chars).
 - `slug`: URL-safe lowercase kebab-case slug.
-- `primary_keyword`: exact target keyword from `target_keywords_by_service_json` (or service + location).
-- `html_content`: rich, well-structured semantic HTML section content (`<h1>`, `<h2>`, `<p>`, `<ul><li>`, `<a href="...">`)."""
+- `primary_keyword`: best target keyword from `target_keywords_by_service_json` (or service + location).
+- `html_content`: rich, multi-section website body HTML (350-600 words per main/service page, natural human copy)."""
 
     return system_prompt, user_prompt
 
