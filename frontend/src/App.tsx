@@ -195,7 +195,11 @@ export function App() {
     }
   };
 
-  const handleLookupSerp = async (query: string, countryOverride?: string) => {
+  const handleLookupSerp = async (
+    query: string,
+    countryOverride?: string,
+    digDeeper = false
+  ) => {
     if (!activeRun) return;
     const country = countryOverride || activeRun.localization.country_code;
     try {
@@ -203,7 +207,8 @@ export function App() {
         activeRun.metadata.run_id,
         query,
         country,
-        activeRun.localization.language_code
+        activeRun.localization.language_code,
+        digDeeper
       );
       setActiveRun(updated);
     } catch (err) {
@@ -217,7 +222,8 @@ export function App() {
         const standalone = await fetchStandaloneSerp(
           query,
           country,
-          activeRun.localization.language_code
+          activeRun.localization.language_code,
+          digDeeper
         );
         setActiveRun((prev) => {
           if (!prev) return prev;

@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  Calendar,
   Code2,
+  CreditCard,
   Download,
   ExternalLink,
   Globe,
+  Image as ImageIcon,
+  MessageCircle,
+  MessageSquare,
   Monitor,
   Phone,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Sparkles,
 } from "lucide-react";
@@ -21,6 +27,7 @@ import type {
   KeywordSearchOutput,
   ValidatedWebsitePage,
   WebsiteBuildOutput,
+  WebsiteBusinessModel,
   WebsiteSummaryItem,
 } from "../types";
 
@@ -29,13 +36,23 @@ interface WebsiteBuilderTabProps {
   onUnauthorized: () => void;
 }
 
+const GATEWAY_CHOICES = [
+  "Razorpay",
+  "Stripe",
+  "UPI",
+  "Cards & NetBanking",
+  "Cash on Delivery",
+];
+
 export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProps) {
   const eligibleKeywords = useMemo(
     () =>
       run.keywords.filter(
         (k) =>
           k.is_selected &&
-          (k.recommended_channel === "SEO_SERVICE_PAGE" || k.recommended_channel === "BOTH")
+          (k.recommended_channel === "SEO_SERVICE_PAGE" ||
+            k.recommended_channel === "BOTH" ||
+            k.recommended_channel === "SEO_BLOG")
       ),
     [run.keywords]
   );
@@ -61,6 +78,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
     return Array.from(new Set(list)).slice(0, 5).join(", ");
   }, [run.clusters]);
 
+  const [businessModel, setBusinessModel] = useState<WebsiteBusinessModel>("INFORMATIONAL");
   const [servicesText, setServicesText] = useState(defaultServices);
   const [clientPhone, setClientPhone] = useState("+91-98400-00000");
   const [targetAudience, setTargetAudience] = useState(
@@ -69,6 +87,31 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
   const [businessDescription, setBusinessDescription] = useState(
     run.strategy_summary.rationale ||
       `${run.business_name} serves clients in ${run.localization.city_region} with specialized services.`
+  );
+
+  // Ecommerce Settings
+  const [currencyCode, setCurrencyCode] = useState(
+    run.localization.country_code === "IN" ? "INR" : "USD"
+  );
+  const [selectedGateways, setSelectedGateways] = useState<string[]>([
+    "Razorpay",
+    "UPI",
+    "Cards & NetBanking",
+    "Cash on Delivery",
+  ]);
+  const [returnWindowDays, setReturnWindowDays] = useState(7);
+  const [shippingSummary, setShippingSummary] = useState(
+    "Standard shipping across our service region; orders dispatch within 2-3 business days."
+  );
+
+  // Conversion Widgets
+  const [whatsappEnabled, setWhatsappEnabled] = useState(true);
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [calendlyEnabled, setCalendlyEnabled] = useState(false);
+  const [calendlyUrl, setCalendlyUrl] = useState("");
+  const [liveChatEnabled, setLiveChatEnabled] = useState(true);
+  const [liveChatGreeting, setLiveChatGreeting] = useState(
+    `Hi! Welcome to ${run.business_name}. How can we assist you in ${run.localization.city_region}?`
   );
 
   const [savedWebsites, setSavedWebsites] = useState<WebsiteSummaryItem[]>([]);
@@ -117,6 +160,12 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
     );
   }, [activeWebsite, activePageId]);
 
+  const toggleGateway = (gw: string) => {
+    setSelectedGateways((prev) =>
+      prev.includes(gw) ? prev.filter((x) => x !== gw) : [...prev, gw]
+    );
+  };
+
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault();
     setIsBuilding(true);
@@ -137,6 +186,24 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
         target_audience: targetAudience.trim(),
         client_phone: clientPhone.trim(),
         language_code: run.localization.language_code,
+        business_model: businessModel,
+        ecommerce_config: {
+          currency_code: currencyCode.trim() || "INR",
+          payment_gateways:
+            selectedGateways.length > 0 ? selectedGateways : ["Razorpay", "Cash on Delivery"],
+          shipping_summary: shippingSummary.trim(),
+          return_window_days: Number(returnWindowDays) || 7,
+        },
+        widgets: {
+          whatsapp_enabled: whatsappEnabled,
+          whatsapp_number: whatsappNumber.trim() || clientPhone.trim(),
+          calendly_enabled: calendlyEnabled,
+          calendly_url: calendlyUrl.trim() || undefined,
+          calendly_label: "Schedule a Consultation",
+          live_chat_enabled: liveChatEnabled,
+          live_chat_provider: "BUILTIN",
+          live_chat_greeting: liveChatGreeting.trim() || undefined,
+        },
         keywords: eligibleKeywords.map((k) => ({
           keyword_id: k.keyword_id,
           keyword_text: k.keyword_text,
@@ -178,7 +245,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
       {/* Stage 2 Intake Form */}
       <form
         onSubmit={handleGenerate}
-        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -187,12 +254,11 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
               Stage 2: Multi-Page Website Builder (`CUSTOM_BUILDER`)
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Uses{" "}
+              Builds a business-model tailored multi-page website using{" "}
               <strong className="font-semibold text-slate-800">
                 {eligibleKeywords.length} selected keywords
               </strong>{" "}
-              (`SEO_SERVICE_PAGE` / `BOTH`) from Stage 1 to generate &amp; publish HOME, dedicated
-              SERVICE pages, ABOUT, CONTACT, and PRIVACY_POLICY pages.
+              with trade-matched `taste-skill` design, sample visuals, and interactive widgets.
             </p>
           </div>
           {savedWebsites.length > 0 && (
@@ -208,6 +274,50 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
               ))}
             </select>
           )}
+        </div>
+
+        {/* Business Model Selector */}
+        <div>
+          <label className="mb-2 block text-xs font-semibold text-slate-700">
+            Customer Business Model
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setBusinessModel("INFORMATIONAL")}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                businessModel === "INFORMATIONAL"
+                  ? "border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+              <div>
+                <div className="text-xs font-bold text-slate-900">Informational Website</div>
+                <div className="mt-0.5 text-[11px] text-slate-600">
+                  Home, Services Hub &amp; Service Pages, About Us, SEO Blog, Contact Us &amp; Privacy Policy
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBusinessModel("ECOMMERCE")}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                businessModel === "ECOMMERCE"
+                  ? "border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <ShoppingBag className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <div>
+                <div className="text-xs font-bold text-slate-900">Ecommerce Storefront</div>
+                <div className="mt-0.5 text-[11px] text-slate-600">
+                  Home, Shop &amp; Cart, Product Categories, Payment Gateways, Shipping, Return &amp; Terms Policies
+                </div>
+              </div>
+            </button>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -228,14 +338,16 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Core Services (1 dedicated SERVICE page each)
+              {businessModel === "ECOMMERCE"
+                ? "Product Categories (1 dedicated catalog page each)"
+                : "Core Services (1 dedicated SERVICE page each)"}
             </label>
             <input
               type="text"
               required
               value={servicesText}
               onChange={(e) => setServicesText(e.target.value)}
-              placeholder="Service 1, Service 2, Service 3"
+              placeholder="Item 1, Item 2, Item 3"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
@@ -264,6 +376,153 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
               onChange={(e) => setBusinessDescription(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
+          </div>
+        </div>
+
+        {/* Ecommerce Payment Gateway & Policy Settings */}
+        {businessModel === "ECOMMERCE" && (
+          <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+            <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
+              <CreditCard className="h-4 w-4 text-emerald-700" />
+              Payment Gateways &amp; Store Policies
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {GATEWAY_CHOICES.map((gw) => {
+                const active = selectedGateways.includes(gw);
+                return (
+                  <button
+                    key={gw}
+                    type="button"
+                    onClick={() => toggleGateway(gw)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                      active
+                        ? "border-emerald-600 bg-emerald-700 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {gw}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Currency
+                </label>
+                <select
+                  value={currencyCode}
+                  onChange={(e) => setCurrencyCode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="INR">INR (Rs.)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR</option>
+                  <option value="GBP">GBP (£)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Return Window (Days)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={returnWindowDays}
+                  onChange={(e) => setReturnWindowDays(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                  Shipping Summary
+                </label>
+                <input
+                  type="text"
+                  value={shippingSummary}
+                  onChange={(e) => setShippingSummary(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Widgets Bar: WhatsApp, Calendly, Live Chat */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="text-xs font-bold text-slate-800">
+            Conversion Widgets (WhatsApp, Calendly, Live Chat)
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {/* WhatsApp */}
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={whatsappEnabled}
+                  onChange={(e) => setWhatsappEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded text-emerald-600"
+                />
+                <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                WhatsApp Chat
+              </label>
+              {whatsappEnabled && (
+                <input
+                  type="text"
+                  value={whatsappNumber}
+                  onChange={(e) => setWhatsappNumber(e.target.value)}
+                  placeholder={`Number (defaults to ${clientPhone})`}
+                  className="mt-2 w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
+                />
+              )}
+            </div>
+
+            {/* Calendly */}
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={calendlyEnabled}
+                  onChange={(e) => setCalendlyEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded text-indigo-600"
+                />
+                <Calendar className="h-3.5 w-3.5 text-indigo-600" />
+                Calendly Booking
+              </label>
+              {calendlyEnabled && (
+                <input
+                  type="url"
+                  value={calendlyUrl}
+                  onChange={(e) => setCalendlyUrl(e.target.value)}
+                  placeholder="https://calendly.com/your-link"
+                  className="mt-2 w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
+                />
+              )}
+            </div>
+
+            {/* Live Chat */}
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={liveChatEnabled}
+                  onChange={(e) => setLiveChatEnabled(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded text-sky-600"
+                />
+                <MessageSquare className="h-3.5 w-3.5 text-sky-600" />
+                Live Chat Desk
+              </label>
+              {liveChatEnabled && (
+                <input
+                  type="text"
+                  value={liveChatGreeting}
+                  onChange={(e) => setLiveChatGreeting(e.target.value)}
+                  placeholder="Welcome greeting..."
+                  className="mt-2 w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
+                />
+              )}
+            </div>
           </div>
         </div>
 
@@ -297,7 +556,8 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
             <div className="flex flex-wrap items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <span className="font-semibold">
-                {activeWebsite.status} • {activeWebsite.cms_type}
+                {activeWebsite.status} • {activeWebsite.business_model || "INFORMATIONAL"} •{" "}
+                {activeWebsite.cms_type}
               </span>
               <span className="text-emerald-800">
                 • {activeWebsite.pages.length} validated pages • Model: {activeWebsite.llm_model}
@@ -338,6 +598,33 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
             </div>
           </div>
 
+          {/* Sample Visuals Resolved */}
+          {activeWebsite.media_assets && activeWebsite.media_assets.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
+                Matched Website Images ({activeWebsite.media_assets.length})
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto pb-1">
+                {activeWebsite.media_assets.map((m) => (
+                  <div
+                    key={m.slot}
+                    className="w-32 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                  >
+                    <img
+                      src={m.url}
+                      alt={m.alt}
+                      className="h-20 w-full object-cover"
+                    />
+                    <div className="truncate px-2 py-1 text-[10px] font-medium text-slate-600">
+                      {m.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {activeWebsite.validation_warnings.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
               <div className="mb-1 flex items-center gap-1.5 font-semibold">
@@ -356,7 +643,9 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
                 {activeWebsite.pages.map((p) => {
                   const isCurrent = activePage?.page_id === p.page_id;
                   const label =
-                    p.page_type === "SERVICE" ? p.service_name || p.slug : p.page_type;
+                    p.page_type === "SERVICE" || p.page_type === "PRODUCT_CATEGORY"
+                      ? p.service_name || p.slug
+                      : p.page_type.replace(/_/g, " ");
                   return (
                     <button
                       key={p.page_id}
@@ -453,7 +742,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
                       title={activePage.title}
                       srcDoc={activePage.full_html}
                       className="h-[540px] w-full border-0"
-                      sandbox="allow-same-origin"
+                      sandbox="allow-scripts allow-same-origin"
                     />
                   </div>
                 )}

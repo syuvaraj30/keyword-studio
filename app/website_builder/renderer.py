@@ -1,19 +1,26 @@
-"""Step C: Trade-tailored taste-skill HTML renderer, SEO schema, sitemap, and ZIP exporter."""
+"""Step C: Trade-tailored taste-skill HTML renderer with sample media, Ecommerce checkout, widgets, sitemap & ZIP export."""
 
 from __future__ import annotations
 
 import html
 import io
+import json
 import re
 from typing import Optional
+from urllib.parse import quote
 import zipfile
 
 from app.models import (
     DesignThemeSpec,
+    EcommerceConfig,
     ValidatedWebsitePage,
     WebsiteBuildOutput,
+    WebsiteBusinessModel,
+    WebsiteMediaAsset,
     WebsitePageType,
+    WebsiteWidgetsConfig,
 )
+from app.website_builder.media import build_theme_svg_data_uri
 from app.website_builder.taste_skill import (
     build_clean_map_search_url,
     select_design_tokens,
@@ -27,6 +34,15 @@ def _compute_border_colors(is_dark: bool) -> tuple[str, str]:
     return "rgba(20, 20, 20, 0.12)", "rgba(20, 20, 20, 0.22)"
 
 
+def _slug_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "item"
+
+
+def _currency_symbol(currency_code: str) -> str:
+    code = (currency_code or "INR").upper()
+    return {"INR": "Rs.", "USD": "$", "EUR": "EUR ", "GBP": "£", "AED": "AED "}.get(code, f"{code} ")
+
+
 def build_sitemap_xml(website: WebsiteBuildOutput, base_origin: str = "") -> str:
     """Generate a clean XML sitemap for all published pages."""
     origin = base_origin.rstrip("/")
@@ -34,7 +50,15 @@ def build_sitemap_xml(website: WebsiteBuildOutput, base_origin: str = "") -> str
     for page in website.pages:
         loc = f"{origin}{page.url_path}" if origin else page.url_path
         priority = "1.0" if page.page_type == WebsitePageType.HOME else (
-            "0.9" if page.page_type == WebsitePageType.SERVICE else "0.7"
+            "0.9"
+            if page.page_type
+            in (
+                WebsitePageType.SERVICE,
+                WebsitePageType.SERVICES_HUB,
+                WebsitePageType.SHOP,
+                WebsitePageType.PRODUCT_CATEGORY,
+            )
+            else "0.7"
         )
         urls.append(
             f"  <url>\n    <loc>{html.escape(loc)}</loc>\n    <priority>{priority}</priority>\n  </url>"
@@ -52,6 +76,83 @@ def build_robots_txt(sitemap_url: str = "sitemap.xml") -> str:
     return f"User-agent: *\nAllow: /\nSitemap: {sitemap_url}\n"
 
 
+def _render_widgets_html(
+    *,
+    widgets: WebsiteWidgetsConfig,
+    business_name: str,
+    location_city_region: str,
+    client_phone: str,
+    tel_digits: str,
+    contact_href: str,
+) -> str:
+    items: list[str] = []
+    esc_name = html.escape(business_name)
+    esc_phone = html.escape(client_phone)
+    esc_loc = html.escape(location_city_region)
+
+    if widgets.calendly_enabled:
+        cal_url = (widgets.calendly_url or "").strip()
+        href = (
+            cal_url
+            if cal_url.startswith(("https://", "http://"))
+            else contact_href
+        )
+        label = html.escape(widgets.calendly_label or "Schedule a Consultation")
+        target_attr = ' target="_blank" rel="noopener noreferrer"' if cal_url.startswith(("https://", "http://")) else ""
+        items.append(
+            f'<a class="widget-pill widget-calendly" href="{html.escape(href, quote=True)}"{target_attr}>'
+            f'<span class="widget-dot"></span>{label}</a>'
+        )
+
+    if widgets.whatsapp_enabled:
+        raw_num = widgets.whatsapp_number or client_phone
+        wa_digits = re.sub(r"[^0-9]", "", raw_num)
+        default_msg = widgets.whatsapp_message or f"Hi {business_name}, I would like to discuss your services."
+        wa_url = (
+            f"https://wa.me/{wa_digits}?text={quote(default_msg)}"
+            if wa_digits
+            else contact_href
+        )
+        items.append(
+            f'<a class="widget-pill widget-wa" href="{html.escape(wa_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+            f"WhatsApp Chat</a>"
+        )
+
+    if widgets.live_chat_enabled:
+        greeting = html.escape(
+            widgets.live_chat_greeting
+            or f"Welcome to {business_name}. Ask a question or reach our {location_city_region} desk."
+        )
+        provider_badge = (
+            f"Connected: {html.escape(widgets.live_chat_provider)}"
+            if widgets.live_chat_provider != "BUILTIN"
+            else "Live Desk"
+        )
+        items.append(
+            f"""<details class="widget-chat">
+  <summary class="widget-pill widget-chat-btn">Live Chat</summary>
+  <div class="chat-panel">
+    <div class="chat-head">
+      <strong>{esc_name}</strong>
+      <span>{provider_badge}</span>
+    </div>
+    <div class="chat-body">
+      <p class="chat-msg">{greeting}</p>
+      <div class="chat-quick">
+        <a href="{html.escape(contact_href)}">Request Callback</a>
+        <a href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
+        <span>Area: {esc_loc}</span>
+      </div>
+    </div>
+  </div>
+</details>"""
+        )
+
+    if not items:
+        return ""
+    return f'<aside class="floating-widgets" aria-label="Customer assistance">{"".join(items)}</aside>'
+
+
 def render_full_page_html(
     *,
     page: ValidatedWebsitePage,
@@ -62,6 +163,10 @@ def render_full_page_html(
     language_code: str,
     relative_links: bool = False,
     design_theme: Optional[DesignThemeSpec] = None,
+    business_model: WebsiteBusinessModel = WebsiteBusinessModel.INFORMATIONAL,
+    ecommerce_config: Optional[EcommerceConfig] = None,
+    widgets: Optional[WebsiteWidgetsConfig] = None,
+    media_assets: Optional[list[WebsiteMediaAsset]] = None,
 ) -> str:
     """Wrap a validated HTML fragment into a taste-skill multi-section responsive website."""
     service_names = [p.service_name for p in all_pages if p.service_name]
@@ -70,6 +175,10 @@ def render_full_page_html(
         business_description=" ".join(p.meta_description for p in all_pages[:2]),
         services=service_names,
     )
+    ecom = ecommerce_config or EcommerceConfig()
+    widget_cfg = widgets or WebsiteWidgetsConfig()
+    assets_list = media_assets or []
+    asset_map = {a.slot: a for a in assets_list}
 
     esc_name = html.escape(business_name)
     esc_title = html.escape(page.title)
@@ -83,7 +192,7 @@ def render_full_page_html(
         if not relative_links:
             return target.url_path
         prefix = ""
-        if page.page_type == WebsitePageType.SERVICE:
+        if page.page_type in (WebsitePageType.SERVICE, WebsitePageType.PRODUCT_CATEGORY):
             prefix = "../../"
         elif page.page_type != WebsitePageType.HOME:
             prefix = "../"
@@ -92,34 +201,103 @@ def render_full_page_html(
             return f"{prefix}index.html"
         if target.page_type == WebsitePageType.SERVICE:
             return f"{prefix}services/{target.slug}/index.html"
+        if target.page_type == WebsitePageType.PRODUCT_CATEGORY:
+            return f"{prefix}shop/{target.slug}/index.html"
         return f"{prefix}{target.slug}/index.html"
 
+    def _media_for(slot: str, fallback_label: str) -> WebsiteMediaAsset:
+        if slot in asset_map:
+            return asset_map[slot]
+        if "hero" in asset_map and slot == "about":
+            return asset_map["hero"]
+        return WebsiteMediaAsset(
+            slot=slot,
+            label=fallback_label,
+            url=build_theme_svg_data_uri(
+                theme=theme,
+                label=fallback_label,
+                subtitle=f"{business_name} • {location_city_region}",
+            ),
+            alt=f"{fallback_label} — {business_name}",
+            source="theme_illustration",
+        )
+
     home_page = next((p for p in all_pages if p.page_type == WebsitePageType.HOME), page)
+    services_hub = next((p for p in all_pages if p.page_type == WebsitePageType.SERVICES_HUB), None)
+    blog_page = next((p for p in all_pages if p.page_type == WebsitePageType.BLOG), None)
+    shop_page = next((p for p in all_pages if p.page_type == WebsitePageType.SHOP), None)
     about_page = next((p for p in all_pages if p.page_type == WebsitePageType.ABOUT), page)
     contact_page = next((p for p in all_pages if p.page_type == WebsitePageType.CONTACT), page)
+    shipping_page = next((p for p in all_pages if p.page_type == WebsitePageType.SHIPPING_POLICY), None)
+    return_page = next((p for p in all_pages if p.page_type == WebsitePageType.RETURN_POLICY), None)
+    terms_page = next((p for p in all_pages if p.page_type == WebsitePageType.TERMS_CONDITIONS), None)
     privacy_page = next((p for p in all_pages if p.page_type == WebsitePageType.PRIVACY_POLICY), page)
-    service_pages = [p for p in all_pages if p.page_type == WebsitePageType.SERVICE]
 
-    nav_links = [
-        f'<a href="{html.escape(_href(home_page))}" class="{"active" if page.page_type == WebsitePageType.HOME else ""}">Home</a>',
-        *[
-            f'<a href="{html.escape(_href(sp))}" class="{"active" if page.slug == sp.slug and page.page_type == WebsitePageType.SERVICE else ""}">{html.escape(sp.service_name or sp.title)}</a>'
-            for sp in service_pages[:5]
-        ],
-        f'<a href="{html.escape(_href(about_page))}" class="{"active" if page.page_type == WebsitePageType.ABOUT else ""}">About</a>',
-        f'<a href="{html.escape(_href(contact_page))}" class="{"active" if page.page_type == WebsitePageType.CONTACT else ""}">Contact</a>',
+    catalog_pages = [
+        p
+        for p in all_pages
+        if p.page_type in (WebsitePageType.SERVICE, WebsitePageType.PRODUCT_CATEGORY)
     ]
 
-    # Category-first headline following taste-skill copy rule #1
+    # Top Navigation tailored strictly to Customer Business Model
+    if business_model == WebsiteBusinessModel.ECOMMERCE:
+        nav_links = [
+            f'<a href="{html.escape(_href(home_page))}" class="{"active" if page.page_type == WebsitePageType.HOME else ""}">Home</a>',
+        ]
+        if shop_page is not None:
+            nav_links.append(
+                f'<a href="{html.escape(_href(shop_page))}" class="{"active" if page.page_type == WebsitePageType.SHOP else ""}">Shop</a>'
+            )
+        for cp in catalog_pages[:3]:
+            nav_links.append(
+                f'<a href="{html.escape(_href(cp))}" class="{"active" if page.slug == cp.slug and page.page_type == WebsitePageType.PRODUCT_CATEGORY else ""}">{html.escape(cp.service_name or cp.title)}</a>'
+            )
+        nav_links.extend(
+            [
+                f'<a href="{html.escape(_href(about_page))}" class="{"active" if page.page_type == WebsitePageType.ABOUT else ""}">About Us</a>',
+                f'<a href="{html.escape(_href(contact_page))}" class="{"active" if page.page_type == WebsitePageType.CONTACT else ""}">Contact Us</a>',
+            ]
+        )
+    else:
+        nav_links = [
+            f'<a href="{html.escape(_href(home_page))}" class="{"active" if page.page_type == WebsitePageType.HOME else ""}">Home</a>',
+        ]
+        if services_hub is not None:
+            nav_links.append(
+                f'<a href="{html.escape(_href(services_hub))}" class="{"active" if page.page_type in (WebsitePageType.SERVICES_HUB, WebsitePageType.SERVICE) else ""}">Services</a>'
+            )
+        else:
+            for cp in catalog_pages[:3]:
+                nav_links.append(
+                    f'<a href="{html.escape(_href(cp))}" class="{"active" if page.slug == cp.slug else ""}">{html.escape(cp.service_name or cp.title)}</a>'
+                )
+        nav_links.append(
+            f'<a href="{html.escape(_href(about_page))}" class="{"active" if page.page_type == WebsitePageType.ABOUT else ""}">About Us</a>'
+        )
+        if blog_page is not None:
+            nav_links.append(
+                f'<a href="{html.escape(_href(blog_page))}" class="{"active" if page.page_type == WebsitePageType.BLOG else ""}">Blog</a>'
+            )
+        nav_links.append(
+            f'<a href="{html.escape(_href(contact_page))}" class="{"active" if page.page_type == WebsitePageType.CONTACT else ""}">Contact Us</a>'
+        )
+
+    hero_slot = (
+        f"item:{_slug_key(page.service_name)}"
+        if page.service_name
+        else ("about" if page.page_type == WebsitePageType.ABOUT else "hero")
+    )
+    hero_asset = _media_for(hero_slot, page.service_name or business_name)
+
     hero_eyebrow = (
-        esc_loc
+        f"{esc_loc} • {'Online Store' if business_model == WebsiteBusinessModel.ECOMMERCE else 'Services'}"
         if page.page_type == WebsitePageType.HOME
         else html.escape(page.service_name or page.page_type.value.replace("_", " ").title())
     )
     primary_svc = (
-        service_pages[0].service_name
-        if service_pages and service_pages[0].service_name
-        else "Services"
+        catalog_pages[0].service_name
+        if catalog_pages and catalog_pages[0].service_name
+        else ("Online Catalog" if business_model == WebsiteBusinessModel.ECOMMERCE else "Services")
     )
     hero_headline = (
         f"{esc_name}: {html.escape(primary_svc)} in {esc_loc}"
@@ -128,52 +306,212 @@ def render_full_page_html(
     )
     hero_sub = html.escape(page.meta_description)
 
+    primary_cta_label = (
+        "Browse Catalog"
+        if business_model == WebsiteBusinessModel.ECOMMERCE and shop_page is not None
+        else f"Call {esc_phone}"
+    )
+    primary_cta_href = (
+        _href(shop_page)
+        if business_model == WebsiteBusinessModel.ECOMMERCE and shop_page is not None
+        else f"tel:{tel_digits}"
+    )
+    secondary_cta_label = (
+        html.escape(widget_cfg.calendly_label)
+        if widget_cfg.calendly_enabled
+        else "Request a Consultation"
+    )
+    secondary_cta_href = (
+        widget_cfg.calendly_url.strip()
+        if widget_cfg.calendly_enabled
+        and widget_cfg.calendly_url
+        and widget_cfg.calendly_url.strip().startswith(("https://", "http://"))
+        else _href(contact_page)
+    )
+
     hero_facts = (
         f'<div class="hero-facts">'
         f'<span>Location: {esc_loc}</span>'
         f'<span>Phone: {esc_phone}</span>'
-        f'<span>{len(service_pages)} core service{"" if len(service_pages) == 1 else "s"}</span>'
+        f'<span>{len(catalog_pages)} {"categories" if business_model == WebsiteBusinessModel.ECOMMERCE else "core services"}</span>'
         f"</div>"
-        if page.page_type == WebsitePageType.HOME
-        else f'<div class="hero-facts"><span>{esc_loc}</span><span>{esc_phone}</span></div>'
     )
 
     hero_html = f"""
   <section class="site-hero">
-    <div class="container hero-inner">
-      <p class="hero-eyebrow">{hero_eyebrow}</p>
-      <h1>{hero_headline}</h1>
-      <p class="hero-sub">{hero_sub}</p>
-      <div class="hero-actions">
-        <a class="btn-primary" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
-        <a class="btn-secondary" href="{html.escape(_href(contact_page))}">Request a Consultation</a>
+    <div class="container hero-split">
+      <div class="hero-inner">
+        <p class="hero-eyebrow">{hero_eyebrow}</p>
+        <h1>{hero_headline}</h1>
+        <p class="hero-sub">{hero_sub}</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="{html.escape(primary_cta_href, quote=True)}">{primary_cta_label}</a>
+          <a class="btn-secondary" href="{html.escape(secondary_cta_href, quote=True)}">{secondary_cta_label}</a>
+        </div>
+        {hero_facts}
       </div>
-      {hero_facts}
+      <div class="hero-media">
+        <img src="{html.escape(hero_asset.url, quote=True)}" alt="{html.escape(hero_asset.alt, quote=True)}" loading="eager" />
+      </div>
     </div>
   </section>"""
 
-    service_cards = "".join(
-        f'<a class="svc-card" href="{html.escape(_href(sp))}">'
-        f'<span class="svc-tag">Service</span>'
-        f"<h3>{html.escape(sp.service_name or sp.title)}</h3>"
-        f"<p>{html.escape(sp.meta_description)}</p>"
-        f'<span class="svc-more">View {html.escape(sp.service_name or "Service")} &rarr;</span></a>'
-        for sp in service_pages
-    )
+    # Cards band for HOME / SERVICES_HUB / SHOP
+    cards_list = []
+    for sp in catalog_pages:
+        label = sp.service_name or sp.title
+        media = _media_for(f"item:{_slug_key(label)}", label)
+        cards_list.append(
+            f'<a class="svc-card" href="{html.escape(_href(sp))}">'
+            f'<div class="svc-thumb"><img src="{html.escape(media.url, quote=True)}" alt="{html.escape(media.alt, quote=True)}" loading="lazy" /></div>'
+            f'<div class="svc-body">'
+            f'<span class="svc-tag">{"Category" if business_model == WebsiteBusinessModel.ECOMMERCE else "Service"}</span>'
+            f"<h3>{html.escape(label)}</h3>"
+            f"<p>{html.escape(sp.meta_description)}</p>"
+            f'<span class="svc-more">{"Shop category" if business_model == WebsiteBusinessModel.ECOMMERCE else "View details"} &rarr;</span>'
+            f"</div></a>"
+        )
+
     services_band = (
         f"""
   <section class="band band-surface">
     <div class="container">
       <div class="section-head">
-        <p class="eyebrow">Services</p>
-        <h2>Core Services in {esc_loc}</h2>
+        <p class="eyebrow">{"Collections" if business_model == WebsiteBusinessModel.ECOMMERCE else "Services"}</p>
+        <h2>{"Shop by Category" if business_model == WebsiteBusinessModel.ECOMMERCE else f"Core Services in {esc_loc}"}</h2>
       </div>
-      <div class="svc-grid">{service_cards}</div>
+      <div class="svc-grid">{"".join(cards_list)}</div>
     </div>
   </section>"""
-        if service_pages
+        if catalog_pages and page.page_type in (WebsitePageType.HOME, WebsitePageType.SERVICES_HUB)
         else ""
     )
+
+    # Ecommerce Storefront Cart & Payment Gateway Band (only on ECOMMERCE HOME / SHOP / PRODUCT_CATEGORY)
+    ecommerce_band = ""
+    ecommerce_script = ""
+    if business_model == WebsiteBusinessModel.ECOMMERCE and page.page_type in (
+        WebsitePageType.HOME,
+        WebsitePageType.SHOP,
+        WebsitePageType.PRODUCT_CATEGORY,
+    ):
+        sym = html.escape(_currency_symbol(ecom.currency_code))
+        sample_products = [
+            {
+                "id": f"sku-{idx + 1}",
+                "name": cp.service_name or cp.title,
+                "desc": cp.meta_description[:110],
+                "price": (idx + 1) * 1499 if ecom.currency_code.upper() == "INR" else (idx + 1) * 49,
+                "img": _media_for(f"item:{_slug_key(cp.service_name or cp.title)}", cp.service_name or cp.title).url,
+            }
+            for idx, cp in enumerate(catalog_pages or [page])
+        ]
+        product_cards_html = "".join(
+            f'<article class="ecom-card" data-sku="{html.escape(prod["id"])}">'
+            f'<div class="svc-thumb"><img src="{html.escape(str(prod["img"]), quote=True)}" alt="{html.escape(str(prod["name"]), quote=True)}" loading="lazy" /></div>'
+            f'<div class="svc-body">'
+            f'<h3>{html.escape(str(prod["name"]))}</h3>'
+            f'<p>{html.escape(str(prod["desc"]))}</p>'
+            f'<div class="ecom-price-row">'
+            f'<span class="ecom-price">{sym}{prod["price"]}</span>'
+            f'<button type="button" class="btn-primary add-to-cart-btn" data-id="{html.escape(str(prod["id"]))}" data-name="{html.escape(str(prod["name"]), quote=True)}" data-price="{prod["price"]}">Add to Cart</button>'
+            f"</div></div></article>"
+            for prod in sample_products
+        )
+        gateway_options = "".join(
+            f'<label class="gateway-pill">'
+            f'<input type="radio" name="payment_gateway" value="{html.escape(gw, quote=True)}" {"checked" if i == 0 else ""} />'
+            f"<span>{html.escape(gw)}</span></label>"
+            for i, gw in enumerate(ecom.payment_gateways or ["Razorpay", "UPI", "Cash on Delivery"])
+        )
+        shipping_link = (
+            f'<a href="{html.escape(_href(shipping_page))}">Shipping Policy</a>' if shipping_page else ""
+        )
+        return_link = (
+            f'<a href="{html.escape(_href(return_page))}">Return Policy ({ecom.return_window_days}d)</a>' if return_page else ""
+        )
+        terms_link = (
+            f'<a href="{html.escape(_href(terms_page))}">Terms &amp; Conditions</a>' if terms_page else ""
+        )
+
+        ecommerce_band = f"""
+  <section class="band band-surface" id="storefront-checkout">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Storefront &amp; Checkout Preview</p>
+        <h2>Order from {esc_name} ({html.escape(ecom.currency_code)})</h2>
+      </div>
+      <div class="ecom-layout">
+        <div class="svc-grid">{product_cards_html}</div>
+        <aside class="cart-box" aria-label="Cart and Payment Gateway">
+          <h3>Your Order Bag</h3>
+          <div id="cart-items" class="cart-items"><p class="cart-empty">Select an item to preview checkout.</p></div>
+          <div class="cart-total-row">
+            <span>Estimated Subtotal</span>
+            <strong id="cart-subtotal">{sym}0</strong>
+          </div>
+          <div class="gateway-group">
+            <p class="gateway-title">Select Payment Gateway</p>
+            <div class="gateway-list">{gateway_options}</div>
+          </div>
+          <button type="button" id="checkout-btn" class="btn-primary" style="width:100%; border:none; cursor:pointer;">Proceed to Payment Preview</button>
+          <p id="checkout-status" class="checkout-status"></p>
+          <div class="policy-inline">{shipping_link} {return_link} {terms_link}</div>
+        </aside>
+      </div>
+    </div>
+  </section>"""
+
+        # Note: deterministic interactive cart script ONLY attached for ECOMMERCE storefront preview
+        ecommerce_script = f"""
+<script>
+(function() {{
+  var cart = {{}};
+  var sym = {json.dumps(sym)};
+  var itemsEl = document.getElementById('cart-items');
+  var totalEl = document.getElementById('cart-subtotal');
+  var statusEl = document.getElementById('checkout-status');
+  function renderCart() {{
+    var keys = Object.keys(cart);
+    if (!keys.length) {{
+      itemsEl.innerHTML = '<p class="cart-empty">Select an item to preview checkout.</p>';
+      totalEl.textContent = sym + '0';
+      return;
+    }}
+    var sum = 0;
+    itemsEl.innerHTML = keys.map(function(k) {{
+      var item = cart[k];
+      sum += item.price * item.qty;
+      return '<div class="cart-line"><span>' + item.name + ' &times; ' + item.qty + '</span><strong>' + sym + (item.price * item.qty) + '</strong></div>';
+    }}).join('');
+    totalEl.textContent = sym + sum;
+  }}
+  document.querySelectorAll('.add-to-cart-btn').forEach(function(btn) {{
+    btn.addEventListener('click', function() {{
+      var id = btn.getAttribute('data-id');
+      var name = btn.getAttribute('data-name');
+      var price = Number(btn.getAttribute('data-price') || '0');
+      if (!cart[id]) cart[id] = {{ name: name, price: price, qty: 0 }};
+      cart[id].qty += 1;
+      statusEl.textContent = '';
+      renderCart();
+    }});
+  }});
+  var checkoutBtn = document.getElementById('checkout-btn');
+  if (checkoutBtn) {{
+    checkoutBtn.addEventListener('click', function() {{
+      var keys = Object.keys(cart);
+      if (!keys.length) {{
+        statusEl.textContent = 'Add at least one item before selecting checkout.';
+        return;
+      }}
+      var sel = document.querySelector('input[name="payment_gateway"]:checked');
+      var gw = sel ? sel.value : 'Online Payment';
+      statusEl.textContent = 'Ready for ' + gw + ' checkout (' + totalEl.textContent + '). Contact {html.escape(client_phone)} to connect live merchant keys.';
+    }});
+  }}
+}})();
+</script>"""
 
     map_url = build_clean_map_search_url(location_city_region)
     cta_band = f"""
@@ -181,7 +519,7 @@ def render_full_page_html(
     <div class="container cta-inner">
       <div>
         <h2>Talk with {esc_name}</h2>
-        <p>Direct inquiries for {esc_loc}. Call {esc_phone} or review project details on our contact page.</p>
+        <p>Direct inquiries for {esc_loc}. Call {esc_phone} or review details on our contact page.</p>
       </div>
       <div class="hero-actions">
         <a class="btn-primary" href="tel:{html.escape(tel_digits)}">Call {esc_phone}</a>
@@ -190,10 +528,29 @@ def render_full_page_html(
     </div>
   </section>"""
 
-    footer_services = "".join(
+    footer_catalog = "".join(
         f'<li><a href="{html.escape(_href(sp))}">{html.escape(sp.service_name or sp.title)}</a></li>'
-        for sp in service_pages[:6]
+        for sp in catalog_pages[:6]
     )
+
+    policy_links = [
+        f'<li><a href="{html.escape(_href(home_page))}">Home</a></li>',
+        f'<li><a href="{html.escape(_href(about_page))}">About Us</a></li>',
+    ]
+    if services_hub is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(services_hub))}">Services</a></li>')
+    if blog_page is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(blog_page))}">Blog</a></li>')
+    if shop_page is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(shop_page))}">Shop</a></li>')
+    policy_links.append(f'<li><a href="{html.escape(_href(contact_page))}">Contact Us</a></li>')
+    if shipping_page is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(shipping_page))}">Shipping Policy</a></li>')
+    if return_page is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(return_page))}">Return Policy</a></li>')
+    if terms_page is not None:
+        policy_links.append(f'<li><a href="{html.escape(_href(terms_page))}">Terms &amp; Conditions</a></li>')
+    policy_links.append(f'<li><a href="{html.escape(_href(privacy_page))}">Privacy Policy</a></li>')
 
     border_light, border_strong = _compute_border_colors(theme.is_dark)
     fonts_link = (
@@ -208,6 +565,15 @@ def render_full_page_html(
     body_stack = f'"{html.escape(theme.body_font)}", system-ui, -apple-system, "Segoe UI", sans-serif'
     if "Serif" in theme.display_font or theme.display_font in {"Fraunces", "Newsreader", "Source Serif 4", "EB Garamond", "Lora"}:
         display_stack = f'"{html.escape(theme.display_font)}", Georgia, serif'
+
+    widgets_html = _render_widgets_html(
+        widgets=widget_cfg,
+        business_name=business_name,
+        location_city_region=location_city_region,
+        client_phone=client_phone,
+        tel_digits=tel_digits,
+        contact_href=_href(contact_page),
+    )
 
     return f"""<!doctype html>
 <html lang="{esc_lang}">
@@ -242,6 +608,7 @@ def render_full_page_html(
     }}
     a {{ color: var(--accent); text-decoration: none; }}
     a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
+    img {{ max-width: 100%; display: block; }}
     .container {{
       max-width: 1120px;
       margin: 0 auto;
@@ -319,11 +686,7 @@ def render_full_page_html(
       display: grid;
       gap: 0.75rem;
     }}
-    .mobile-menu a {{
-      color: var(--ink);
-      font-weight: 500;
-      padding: 0.25rem 0;
-    }}
+    .mobile-menu a {{ color: var(--ink); font-weight: 500; padding: 0.25rem 0; }}
     @media (max-width: 820px) {{
       .nav {{ display: none; }}
       .mobile-nav {{ display: block; }}
@@ -331,9 +694,29 @@ def render_full_page_html(
     .site-hero {{
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 4rem 0 3.25rem;
+      padding: 3.5rem 0 3rem;
     }}
-    .hero-inner {{ max-width: 780px; margin-left: 0; }}
+    .hero-split {{
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 2.25rem;
+      align-items: center;
+    }}
+    @media (max-width: 860px) {{
+      .hero-split {{ grid-template-columns: 1fr; }}
+    }}
+    .hero-media {{
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--bg);
+      aspect-ratio: 16 / 10;
+    }}
+    .hero-media img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }}
     .hero-eyebrow {{
       margin: 0 0 0.75rem;
       font-size: 0.8rem;
@@ -344,7 +727,7 @@ def render_full_page_html(
     }}
     .site-hero h1 {{
       font-family: var(--font-display);
-      font-size: clamp(2.1rem, 4.2vw, 3.25rem);
+      font-size: clamp(2rem, 4vw, 3.1rem);
       line-height: 1.1;
       margin: 0 0 1rem;
       letter-spacing: -0.025em;
@@ -352,10 +735,10 @@ def render_full_page_html(
       font-weight: 600;
     }}
     .hero-sub {{
-      font-size: 1.1rem;
+      font-size: 1.05rem;
       color: var(--muted);
-      margin: 0 0 1.6rem;
-      max-width: 62ch;
+      margin: 0 0 1.5rem;
+      max-width: 60ch;
     }}
     .hero-actions {{
       display: flex;
@@ -365,10 +748,10 @@ def render_full_page_html(
     .btn-primary {{
       background: var(--accent);
       color: var(--accent-ink);
-      padding: 0.78rem 1.35rem;
+      padding: 0.75rem 1.3rem;
       border-radius: 6px;
       font-weight: 600;
-      font-size: 0.94rem;
+      font-size: 0.92rem;
       display: inline-block;
       transition: opacity 0.15s ease, transform 0.15s ease;
     }}
@@ -377,10 +760,10 @@ def render_full_page_html(
       background: var(--bg);
       color: var(--ink);
       border: 1px solid var(--border-strong);
-      padding: 0.78rem 1.35rem;
+      padding: 0.75rem 1.3rem;
       border-radius: 6px;
       font-weight: 600;
-      font-size: 0.94rem;
+      font-size: 0.92rem;
       display: inline-block;
       transition: border-color 0.15s ease, transform 0.15s ease;
     }}
@@ -388,14 +771,14 @@ def render_full_page_html(
     .hero-facts {{
       display: flex;
       flex-wrap: wrap;
-      gap: 1.25rem;
-      margin-top: 1.75rem;
-      padding-top: 1.25rem;
+      gap: 1.15rem;
+      margin-top: 1.5rem;
+      padding-top: 1.1rem;
       border-top: 1px solid var(--border);
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: var(--muted);
     }}
-    .band {{ padding: 3.5rem 0; }}
+    .band {{ padding: 3.25rem 0; }}
     .band-surface {{
       background: var(--surface);
       border-top: 1px solid var(--border);
@@ -412,32 +795,22 @@ def render_full_page_html(
     }}
     .section-head h2 {{
       font-family: var(--font-display);
-      font-size: 1.9rem;
+      font-size: 1.85rem;
       margin: 0;
       letter-spacing: -0.02em;
       color: var(--ink);
     }}
     .page-body h2 {{
       font-family: var(--font-display);
-      font-size: 1.65rem;
-      margin: 2.4rem 0 0.7rem;
+      font-size: 1.6rem;
+      margin: 2.25rem 0 0.7rem;
       color: var(--ink);
       letter-spacing: -0.02em;
     }}
     .page-body > section:first-child h2,
-    .page-body > h2:first-child {{
-      margin-top: 0;
-    }}
-    .page-body h3 {{
-      font-size: 1.12rem;
-      margin: 1.3rem 0 0.4rem;
-      color: var(--ink);
-    }}
-    .page-body p {{
-      margin: 0 0 1rem;
-      max-width: 68ch;
-      color: var(--muted);
-    }}
+    .page-body > h2:first-child {{ margin-top: 0; }}
+    .page-body h3 {{ font-size: 1.1rem; margin: 1.25rem 0 0.4rem; color: var(--ink); }}
+    .page-body p {{ margin: 0 0 1rem; max-width: 68ch; color: var(--muted); }}
     .page-body ul, .page-body ol {{
       padding-left: 1.25rem;
       margin: 0.5rem 0 1.25rem;
@@ -446,9 +819,7 @@ def render_full_page_html(
     }}
     .page-body li {{ margin-bottom: 0.4rem; }}
     .page-body strong {{ color: var(--ink); }}
-    .hero-intro, .section {{
-      margin-bottom: 2.25rem;
-    }}
+    .hero-intro, .section {{ margin-bottom: 2.25rem; }}
     .hero-intro {{
       background: var(--surface);
       border: 1px solid var(--border);
@@ -492,11 +863,7 @@ def render_full_page_html(
       margin-top: 0.4rem;
     }}
     .btn:hover, .cta-link:hover {{ opacity: 0.9; text-decoration: none; }}
-    .faq-list {{
-      display: grid;
-      gap: 0.7rem;
-      margin: 1.25rem 0;
-    }}
+    .faq-list {{ display: grid; gap: 0.7rem; margin: 1.25rem 0; }}
     .faq-list details, .page-body details {{
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -504,95 +871,69 @@ def render_full_page_html(
       background: var(--surface);
       margin-bottom: 0.65rem;
     }}
-    .faq-list summary, .page-body summary {{
-      cursor: pointer;
-      font-weight: 600;
-      color: var(--ink);
-    }}
-    .page-body table {{
-      width: 100%;
-      border-collapse: collapse;
-      margin: 1.5rem 0;
-      font-size: 0.92rem;
-    }}
-    .page-body th, .page-body td {{
-      text-align: left;
-      padding: 0.75rem 0.9rem;
-      border-bottom: 1px solid var(--border);
-    }}
-    .page-body th {{
-      color: var(--ink);
-      font-weight: 600;
-      background: var(--surface);
-    }}
+    .faq-list summary, .page-body summary {{ cursor: pointer; font-weight: 600; color: var(--ink); }}
+    .page-body table {{ width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.92rem; }}
+    .page-body th, .page-body td {{ text-align: left; padding: 0.75rem 0.9rem; border-bottom: 1px solid var(--border); }}
+    .page-body th {{ color: var(--ink); font-weight: 600; background: var(--surface); }}
     .page-body td {{ color: var(--muted); }}
     .svc-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
       gap: 1.15rem;
     }}
-    .svc-card {{
+    .svc-card, .ecom-card {{
       display: flex;
       flex-direction: column;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 1.4rem;
+      overflow: hidden;
       color: inherit;
       transition: border-color 0.15s ease, transform 0.15s ease;
     }}
-    .svc-card:hover {{
-      border-color: var(--accent);
-      transform: translateY(-2px);
-      text-decoration: none;
-    }}
+    .svc-card:hover {{ border-color: var(--accent); transform: translateY(-2px); text-decoration: none; }}
+    .svc-thumb {{ aspect-ratio: 16 / 10; background: var(--surface); overflow: hidden; border-bottom: 1px solid var(--border); }}
+    .svc-thumb img {{ width: 100%; height: 100%; object-fit: cover; }}
+    .svc-body {{ padding: 1.25rem; display: flex; flex-direction: column; flex: 1; }}
     .svc-tag {{
       font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--accent);
-      margin-bottom: 0.4rem;
+      margin-bottom: 0.35rem;
     }}
-    .svc-card h3 {{
-      font-family: var(--font-display);
-      margin: 0 0 0.45rem;
-      color: var(--ink);
-      font-size: 1.2rem;
-    }}
-    .svc-card p {{ margin: 0 0 1rem; font-size: 0.92rem; color: var(--muted); flex: 1; }}
+    .svc-card h3, .ecom-card h3 {{ font-family: var(--font-display); margin: 0 0 0.45rem; color: var(--ink); font-size: 1.18rem; }}
+    .svc-card p, .ecom-card p {{ margin: 0 0 1rem; font-size: 0.9rem; color: var(--muted); flex: 1; }}
     .svc-more {{ font-size: 0.86rem; font-weight: 600; color: var(--accent); }}
-    .cta-band {{
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-    }}
-    .cta-inner {{
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1.5rem;
-    }}
-    .cta-band h2 {{
-      font-family: var(--font-display);
-      margin: 0 0 0.35rem;
-      color: var(--ink);
-      font-size: 1.75rem;
-    }}
-    .cta-band p {{ margin: 0; color: var(--muted); max-width: 560px; }}
-    .site-footer {{
+    .ecom-layout {{ display: grid; grid-template-columns: 1.6fr 1fr; gap: 1.5rem; align-items: start; }}
+    @media (max-width: 900px) {{ .ecom-layout {{ grid-template-columns: 1fr; }} }}
+    .ecom-price-row {{ display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: auto; }}
+    .ecom-price {{ font-weight: 700; font-size: 1.05rem; color: var(--ink); }}
+    .cart-box {{
       background: var(--bg);
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-      padding: 3rem 0 2rem;
-      font-size: 0.88rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 1.35rem;
+      position: sticky;
+      top: 5rem;
     }}
-    .footer-grid {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 2rem;
-      margin-bottom: 2rem;
-    }}
+    .cart-box h3 {{ margin: 0 0 0.9rem; font-family: var(--font-display); font-size: 1.3rem; }}
+    .cart-items {{ display: grid; gap: 0.5rem; margin-bottom: 1rem; font-size: 0.88rem; }}
+    .cart-line {{ display: flex; justify-content: space-between; gap: 0.5rem; border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }}
+    .cart-empty {{ margin: 0; color: var(--muted); }}
+    .cart-total-row {{ display: flex; justify-content: space-between; padding: 0.65rem 0; border-top: 1px solid var(--border-strong); margin-bottom: 0.9rem; }}
+    .gateway-title {{ margin: 0 0 0.45rem; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }}
+    .gateway-list {{ display: grid; gap: 0.45rem; margin-bottom: 1rem; }}
+    .gateway-pill {{ display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--border); border-radius: 6px; padding: 0.45rem 0.65rem; font-size: 0.85rem; cursor: pointer; }}
+    .checkout-status {{ font-size: 0.82rem; color: var(--accent); margin: 0.75rem 0 0; }}
+    .policy-inline {{ display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); font-size: 0.78rem; }}
+    .cta-band {{ background: var(--surface); border-top: 1px solid var(--border); }}
+    .cta-inner {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1.5rem; }}
+    .cta-band h2 {{ font-family: var(--font-display); margin: 0 0 0.35rem; color: var(--ink); font-size: 1.75rem; }}
+    .cta-band p {{ margin: 0; color: var(--muted); max-width: 560px; }}
+    .site-footer {{ background: var(--bg); color: var(--muted); border-top: 1px solid var(--border); padding: 3rem 0 2rem; font-size: 0.88rem; }}
+    .footer-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 2rem; margin-bottom: 2rem; }}
     .site-footer h4 {{ color: var(--ink); margin: 0 0 0.75rem; font-size: 0.95rem; }}
     .site-footer ul {{ list-style: none; padding: 0; margin: 0; display: grid; gap: 0.45rem; }}
     .site-footer a {{ color: var(--muted); }}
@@ -605,6 +946,64 @@ def render_full_page_html(
       justify-content: space-between;
       gap: 0.75rem;
       font-size: 0.82rem;
+    }}
+    .floating-widgets {{
+      position: fixed;
+      right: 1.15rem;
+      bottom: 1.15rem;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0.55rem;
+    }}
+    .widget-pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.6rem 0.95rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+      cursor: pointer;
+      list-style: none;
+    }}
+    .widget-wa {{ background: #16a34a; color: #ffffff !important; }}
+    .widget-calendly {{ background: var(--bg); color: var(--ink) !important; border: 1px solid var(--border-strong); }}
+    .widget-dot {{ width: 8px; height: 8px; border-radius: 999px; background: var(--accent); }}
+    .widget-chat-btn {{ background: var(--accent); color: var(--accent-ink); }}
+    .widget-chat {{ position: relative; }}
+    .chat-panel {{
+      position: absolute;
+      right: 0;
+      bottom: 2.8rem;
+      width: 285px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18);
+      overflow: hidden;
+    }}
+    .chat-head {{
+      background: var(--surface);
+      padding: 0.75rem 0.95rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+    }}
+    .chat-head span {{ color: var(--accent); font-size: 0.72rem; font-weight: 600; }}
+    .chat-body {{ padding: 0.9rem; font-size: 0.84rem; color: var(--muted); }}
+    .chat-msg {{ margin: 0 0 0.75rem; color: var(--ink); }}
+    .chat-quick {{ display: grid; gap: 0.45rem; font-size: 0.8rem; }}
+    .chat-quick a {{
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 0.65rem;
+      color: var(--ink);
+      background: var(--surface);
     }}
   </style>
 </head>
@@ -634,7 +1033,8 @@ def render_full_page_html(
     </div>
   </main>
 
-  {services_band if page.page_type == WebsitePageType.HOME else ""}
+  {ecommerce_band}
+  {services_band}
   {cta_band}
 
   <footer class="site-footer" itemscope itemtype="https://schema.org/LocalBusiness">
@@ -647,17 +1047,12 @@ def render_full_page_html(
           <p style="margin:0;"><a href="{html.escape(map_url, quote=True)}" target="_blank" rel="noopener noreferrer">See the area</a></p>
         </div>
         <div>
-          <h4>Services</h4>
-          <ul>{footer_services}</ul>
+          <h4>{"Categories" if business_model == WebsiteBusinessModel.ECOMMERCE else "Services"}</h4>
+          <ul>{footer_catalog}</ul>
         </div>
         <div>
-          <h4>Pages</h4>
-          <ul>
-            <li><a href="{html.escape(_href(home_page))}">Home</a></li>
-            <li><a href="{html.escape(_href(about_page))}">About</a></li>
-            <li><a href="{html.escape(_href(contact_page))}">Contact</a></li>
-            <li><a href="{html.escape(_href(privacy_page))}">Privacy Policy</a></li>
-          </ul>
+          <h4>Pages &amp; Policies</h4>
+          <ul>{"".join(policy_links)}</ul>
         </div>
       </div>
       <div class="footer-bottom">
@@ -666,6 +1061,8 @@ def render_full_page_html(
       </div>
     </div>
   </footer>
+  {widgets_html}
+  {ecommerce_script}
 </body>
 </html>
 """
@@ -685,11 +1082,17 @@ def export_website_zip(website: WebsiteBuildOutput) -> bytes:
                 language_code=website.language_code,
                 relative_links=True,
                 design_theme=website.design_theme,
+                business_model=website.business_model,
+                ecommerce_config=website.ecommerce_config,
+                widgets=website.widgets,
+                media_assets=website.media_assets,
             )
             if page.page_type == WebsitePageType.HOME:
                 arcname = "index.html"
             elif page.page_type == WebsitePageType.SERVICE:
                 arcname = f"services/{page.slug}/index.html"
+            elif page.page_type == WebsitePageType.PRODUCT_CATEGORY:
+                arcname = f"shop/{page.slug}/index.html"
             else:
                 arcname = f"{page.slug}/index.html"
             zf.writestr(arcname, rel_html.encode("utf-8"))

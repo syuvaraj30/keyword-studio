@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 from uuid import UUID, uuid4
 
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
@@ -300,6 +300,51 @@ class SerpLookupRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=255)
     country_code: Optional[str] = None
     language_code: Optional[str] = None
+    dig_deeper: bool = False
+
+
+class DecisionBucketSummary(BaseModel):
+    bucket_name: str
+    focus: str
+    recommended_timeline: str
+    keyword_count: int
+    avg_priority_score: int
+    verified_monthly_volume: Optional[int] = None
+    avg_verified_cpc: Optional[float] = None
+    top_keywords: list[str] = Field(default_factory=list)
+
+
+class DecisionClusterRecommendation(BaseModel):
+    cluster_name: str
+    recommended_channel: RecommendedChannel
+    verdict: str
+    keyword_count: int
+    avg_priority_score: int
+    verified_monthly_volume: Optional[int] = None
+    avg_verified_cpc: Optional[float] = None
+    landing_page_type: str
+    recommended_action: str
+    top_keywords: list[str] = Field(default_factory=list)
+
+
+class DecisionReportOutput(BaseModel):
+    """Structured Organic vs Paid Decision-Making Report for a Stage 1 run."""
+
+    run_id: UUID
+    business_name: str
+    city_region: str
+    country_code: str
+    metrics_verified: bool
+    metrics_provider: str
+    total_keywords: int
+    organic_keyword_count: int
+    paid_keyword_count: int
+    dual_channel_count: int
+    blog_keyword_count: int
+    executive_summary: str
+    buckets: list[DecisionBucketSummary] = Field(default_factory=list)
+    cluster_recommendations: list[DecisionClusterRecommendation] = Field(default_factory=list)
+    decision_rules: list[str] = Field(default_factory=list)
 
 
 class KeywordSearchOutput(BaseModel):
@@ -353,12 +398,60 @@ class RunSummaryItem(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class WebsiteBusinessModel(str, Enum):
+    INFORMATIONAL = "INFORMATIONAL"
+    ECOMMERCE = "ECOMMERCE"
+
+
 class WebsitePageType(str, Enum):
     HOME = "HOME"
+    SERVICES_HUB = "SERVICES_HUB"
     SERVICE = "SERVICE"
+    BLOG = "BLOG"
+    SHOP = "SHOP"
+    PRODUCT_CATEGORY = "PRODUCT_CATEGORY"
     ABOUT = "ABOUT"
     CONTACT = "CONTACT"
+    SHIPPING_POLICY = "SHIPPING_POLICY"
+    RETURN_POLICY = "RETURN_POLICY"
+    TERMS_CONDITIONS = "TERMS_CONDITIONS"
     PRIVACY_POLICY = "PRIVACY_POLICY"
+
+
+class WebsiteWidgetsConfig(BaseModel):
+    """Optional conversion & support widgets rendered on published website pages."""
+
+    whatsapp_enabled: bool = False
+    whatsapp_number: Optional[str] = None
+    whatsapp_message: Optional[str] = None
+    calendly_enabled: bool = False
+    calendly_url: Optional[str] = None
+    calendly_label: str = "Schedule a Consultation"
+    live_chat_enabled: bool = False
+    live_chat_provider: Literal["BUILTIN", "TAWK", "CRISP"] = "BUILTIN"
+    live_chat_greeting: Optional[str] = None
+    live_chat_widget_id: Optional[str] = None
+
+
+class EcommerceConfig(BaseModel):
+    """Storefront, payment gateway, and policy settings for ECOMMERCE builds."""
+
+    currency_code: str = "INR"
+    payment_gateways: list[str] = Field(
+        default_factory=lambda: ["Razorpay", "UPI", "Cards & NetBanking", "Cash on Delivery"]
+    )
+    shipping_summary: str = "Standard shipping across our service region; orders dispatch within 2-3 business days."
+    return_window_days: int = Field(default=7, ge=0, le=90)
+
+
+class WebsiteMediaAsset(BaseModel):
+    """Sample image or theme-matched editorial artwork attached to a website build."""
+
+    slot: str  # "hero", "about", "blog", or service/category slug
+    label: str
+    url: str
+    alt: str
+    source: str = "theme_illustration"
 
 
 class WebsiteKeywordInput(BaseModel):
@@ -387,6 +480,10 @@ class WebsiteBuildInput(BaseModel):
     client_phone: str = Field(default="+1-555-010-0000", min_length=3, max_length=64)
     language_code: str = Field(default="en-US")
     keywords: list[WebsiteKeywordInput] = Field(default_factory=list)
+    blog_topics: list[str] = Field(default_factory=list)
+    business_model: WebsiteBusinessModel = Field(default=WebsiteBusinessModel.INFORMATIONAL)
+    widgets: WebsiteWidgetsConfig = Field(default_factory=WebsiteWidgetsConfig)
+    ecommerce_config: EcommerceConfig = Field(default_factory=EcommerceConfig)
     website_mode: str = Field(default="CREATE_NEW")
     cms_type: str = Field(default="CUSTOM_BUILDER")
 
@@ -471,6 +568,10 @@ class WebsiteBuildOutput(BaseModel):
     language_code: str
     website_mode: str = "CREATE_NEW"
     cms_type: str = "CUSTOM_BUILDER"
+    business_model: WebsiteBusinessModel = WebsiteBusinessModel.INFORMATIONAL
+    widgets: WebsiteWidgetsConfig = Field(default_factory=WebsiteWidgetsConfig)
+    ecommerce_config: EcommerceConfig = Field(default_factory=EcommerceConfig)
+    media_assets: list[WebsiteMediaAsset] = Field(default_factory=list)
     status: str = "PUBLISHED"
     base_url: str
     home_url: str

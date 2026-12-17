@@ -7,6 +7,8 @@ import inspect
 from typing import Optional
 from uuid import uuid4
 
+import httpx
+
 from app.config import Settings
 from app.models import (
     RecommendedChannel,
@@ -17,6 +19,7 @@ from app.models import (
 )
 from app.storage.db import DatabaseStore
 from app.website_builder.generator import WebsitePageGenerator
+from app.website_builder.media import resolve_website_media_assets
 from app.website_builder.renderer import render_full_page_html
 from app.website_builder.taste_skill import select_design_tokens
 from app.website_builder.validator import validate_and_normalize_pages
@@ -70,6 +73,7 @@ async def build_website(
     generator: WebsitePageGenerator,
     db_store: Optional[DatabaseStore] = None,
     settings: Optional[Settings] = None,
+    http_client: Optional[httpx.AsyncClient] = None,
 ) -> WebsiteBuildOutput:
     """Execute Stage 2 Steps A -> B -> C -> D and persist to `websites` table."""
     cfg = settings or Settings()
@@ -82,6 +86,7 @@ async def build_website(
     language_code = payload.language_code
     client_id = payload.client_id
     keywords = list(payload.keywords)
+    blog_topics = list(payload.blog_topics)
 
     # Hydrate missing Stage 0 & Stage 1 inputs from a saved Stage 1 run if run_id is provided
     if payload.run_id is not None:
@@ -96,6 +101,15 @@ async def build_website(
         client_id = client_id or run.client_id
         location_city_region = location_city_region or run.localization.city_region
         language_code = payload.language_code or run.localization.language_code
+
+        if not blog_topics:
+            paa_qs = [p.question for p in run.serp_insights.people_also_ask[:4]]
+            info_kws = [
+                k.keyword_text
+                for k in run.keywords
+                if k.recommended_channel.value == "SEO_BLOG" or k.search_intent.value == "informational"
+            ][:5]
+            blog_topics = list(dict.fromkeys([*paa_qs, *info_kws]))[:6]
 
         if stored_biz is not None:
             business_description = business_description or stored_biz.business_description
@@ -169,7 +183,17 @@ async def build_website(
         services=services,
     )
 
-    # Step A: Core Page Generation via Gemini (with trade-tailored taste-skill tokens)
+    media_assets = await resolve_website_media_assets(
+        business_name=business_name,
+        business_description=business_description,
+        services=services,
+        location_city_region=location_city_region,
+        theme=design_theme,
+        settings=cfg,
+        http_client=http_client,
+    )
+
+    # Step A: Core Page Generation via Gemini (with trade-tailored taste-skill tokens & business model)
     gen_kwargs: dict[str, object] = {
         "business_name": business_name,
         "business_description": business_description,
@@ -180,12 +204,20 @@ async def build_website(
         "client_phone": payload.client_phone,
         "language_code": language_code,
     }
+    optional_args = {
+        "design_theme": design_theme,
+        "business_model": payload.business_model,
+        "ecommerce_config": payload.ecommerce_config,
+        "blog_topics": blog_topics,
+    }
     try:
         sig = inspect.signature(generator.generate_core_pages)
-        if "design_theme" in sig.parameters or any(
+        has_varkw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-        ):
-            gen_kwargs["design_theme"] = design_theme
+        )
+        for k, v in optional_args.items():
+            if k in sig.parameters or has_varkw:
+                gen_kwargs[k] = v
     except (TypeError, ValueError):
         pass
 
@@ -201,9 +233,12 @@ async def build_website(
         client_phone=payload.client_phone,
         target_keywords_by_service=grouped_keywords,
         base_prefix=base_prefix,
+        business_model=payload.business_model,
+        ecommerce_config=payload.ecommerce_config,
+        blog_topics=blog_topics,
     )
 
-    # Step C: Render responsive full HTML5 documents with trade-matched taste-skill tokens
+    # Step C: Render responsive full HTML5 documents with sample images, widgets, and taste-skill tokens
     for page in validated_pages:
         page.full_html = render_full_page_html(
             page=page,
@@ -214,6 +249,10 @@ async def build_website(
             language_code=language_code,
             relative_links=False,
             design_theme=design_theme,
+            business_model=payload.business_model,
+            ecommerce_config=payload.ecommerce_config,
+            widgets=payload.widgets,
+            media_assets=media_assets,
         )
 
     home_url = next(
@@ -240,6 +279,10 @@ async def build_website(
         language_code=language_code,
         website_mode=payload.website_mode,
         cms_type=payload.cms_type,
+        business_model=payload.business_model,
+        widgets=payload.widgets,
+        ecommerce_config=payload.ecommerce_config,
+        media_assets=media_assets,
         status="PUBLISHED",
         base_url=f"{base_prefix}/",
         home_url=home_url,

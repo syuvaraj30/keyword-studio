@@ -51,8 +51,16 @@ from app.providers.serp import (
     SerperSerpProvider,
     SerpInsightsProvider,
 )
+from app.decision_report import build_decision_report
 from app.storage.db import DatabaseStore
-from app.storage.export import export_run_csv, export_run_json
+from app.storage.export import (
+    export_decision_report_csv,
+    export_decision_report_html,
+    export_run_csv,
+    export_run_json,
+    export_serp_csv,
+    export_serp_json,
+)
 from app.website_builder.generator import GeminiWebsiteGenerator, WebsitePageGenerator
 from app.website_builder.pipeline import build_website
 from app.website_builder.renderer import (
@@ -515,9 +523,17 @@ async def lookup_serp_for_run(
     serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
     country = (payload.country_code or run.localization.country_code or "US").upper()
     language = payload.language_code or run.localization.language_code or "en-US"
+    queries_to_fetch = [payload.query.strip()]
+    if payload.dig_deeper:
+        q_lower = payload.query.strip().lower()
+        question_starters = ("how ", "what ", "why ", "which ", "when ", "where ", "cost ", "best ")
+        if not q_lower.startswith(question_starters):
+            queries_to_fetch.append(f"how much does {payload.query.strip()} cost")
+            queries_to_fetch.append(f"best {payload.query.strip()}")
+
     try:
         insights = await fetch_serp_with_cache(
-            queries=[payload.query],
+            queries=queries_to_fetch,
             country_code=country,
             language_code=language,
             serp_provider=serp_provider,
@@ -544,9 +560,14 @@ async def fetch_standalone_serp_insights(
     settings: Settings = Depends(get_settings),
 ) -> SerpInsightsSummary:
     serp_provider = resolve_serp_provider(settings=settings, http_client=http_client)
+    queries_to_fetch = [payload.query.strip()]
+    if payload.dig_deeper:
+        q_lower = payload.query.strip().lower()
+        if not q_lower.startswith(("how ", "what ", "why ", "cost ", "best ")):
+            queries_to_fetch.append(f"how much does {payload.query.strip()} cost")
     try:
         return await fetch_serp_with_cache(
-            queries=[payload.query],
+            queries=queries_to_fetch,
             country_code=(payload.country_code or "US").upper(),
             language_code=payload.language_code or "en-US",
             serp_provider=serp_provider,
@@ -558,6 +579,63 @@ async def fetch_standalone_serp_insights(
             status_code=502,
             detail=f"SERP provider HTTP error ({exc.response.status_code}): {exc.response.text[:300]}",
         ) from exc
+
+
+@app.get("/api/v1/research/runs/{run_id}/export-serp")
+async def export_run_serp_insights(
+    run_id: UUID,
+    format: Literal["csv", "json"] = Query(default="csv"),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    run = await db_store.get_run(str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    if format == "json":
+        return Response(
+            content=export_serp_json(run),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_paa_pasf.json"'},
+        )
+    return Response(
+        content=export_serp_csv(run),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_paa_pasf.csv"'},
+    )
+
+
+@app.get("/api/v1/research/runs/{run_id}/decision-report")
+async def get_run_decision_report(
+    run_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+):
+    run = await db_store.get_run(str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    return build_decision_report(run)
+
+
+@app.get("/api/v1/research/runs/{run_id}/export-report")
+async def export_run_decision_report(
+    run_id: UUID,
+    format: Literal["csv", "html"] = Query(default="csv"),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    run = await db_store.get_run(str(run_id))
+    if run is None:
+        raise HTTPException(status_code=404, detail="Research run not found.")
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    if format == "html":
+        return Response(
+            content=export_decision_report_html(run),
+            media_type="text/html; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_organic_vs_paid_report.html"'},
+        )
+    return Response(
+        content=export_decision_report_csv(run),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_organic_vs_paid_report.csv"'},
+    )
 
 
 @app.get("/api/v1/research/runs/{run_id}/export")
@@ -593,6 +671,7 @@ async def export_research_run(
 async def generate_website(
     payload: WebsiteBuildInput,
     generator: WebsitePageGenerator = Depends(get_website_generator),
+    http_client: httpx.AsyncClient = Depends(get_http_client),
     db_store: DatabaseStore = Depends(get_db_store),
     settings: Settings = Depends(get_settings),
 ) -> WebsiteBuildOutput:
@@ -602,6 +681,7 @@ async def generate_website(
             generator=generator,
             db_store=db_store,
             settings=settings,
+            http_client=http_client,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -700,6 +780,28 @@ async def serve_published_service_page(
     return HTMLResponse(content=page.full_html)
 
 
+@app.get("/sites/{website_id}/shop/{category_slug}", include_in_schema=False)
+async def serve_published_shop_category_page(
+    website_id: UUID,
+    category_slug: str,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> HTMLResponse:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    page = next(
+        (
+            p
+            for p in website.pages
+            if p.page_type == WebsitePageType.PRODUCT_CATEGORY and p.slug == category_slug
+        ),
+        None,
+    )
+    if page is None:
+        raise HTTPException(status_code=404, detail="Category page not found.")
+    return HTMLResponse(content=page.full_html)
+
+
 @app.get("/sites/{website_id}/sitemap.xml", include_in_schema=False)
 async def serve_published_sitemap(
     website_id: UUID,
@@ -748,7 +850,7 @@ async def serve_published_page(
             (
                 p
                 for p in website.pages
-                if p.slug == page_slug and p.page_type != WebsitePageType.SERVICE
+                if p.slug == page_slug and p.page_type not in (WebsitePageType.SERVICE, WebsitePageType.PRODUCT_CATEGORY)
             ),
             None,
         )

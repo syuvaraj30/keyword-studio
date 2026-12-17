@@ -21,6 +21,7 @@ import { Sparkline } from "./Sparkline";
 import { KeywordDrawer } from "./KeywordDrawer";
 import { SerpInsightsTab } from "./SerpInsightsTab";
 import { WebsiteBuilderTab } from "./WebsiteBuilderTab";
+import { DecisionReportTab } from "./DecisionReportTab";
 
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
@@ -34,7 +35,11 @@ interface ResultsDashboardProps {
       recommended_channel?: RecommendedChannel;
     }
   ) => Promise<void>;
-  onLookupSerp: (query: string, countryOverride?: string) => Promise<void>;
+  onLookupSerp: (
+    query: string,
+    countryOverride?: string,
+    digDeeper?: boolean
+  ) => Promise<void>;
   onUnauthorized: () => void;
   onNewResearch: () => void;
 }
@@ -89,7 +94,7 @@ export function ResultsDashboard({
   onUnauthorized,
   onNewResearch,
 }: ResultsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "website">("keywords");
+  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "website">("keywords");
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");
@@ -270,6 +275,18 @@ export function ResultsDashboard({
 
         <button
           type="button"
+          onClick={() => setActiveTab("report")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "report"
+              ? "bg-amber-600 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>Organic vs Paid Report</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("website")}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             activeTab === "website"
@@ -283,6 +300,8 @@ export function ResultsDashboard({
 
       {activeTab === "website" ? (
         <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
+      ) : activeTab === "report" ? (
+        <DecisionReportTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "serp" ? (
         <SerpInsightsTab
           run={run}

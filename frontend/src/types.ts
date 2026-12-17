@@ -169,7 +169,91 @@ export interface ProvidersStatus {
   };
 }
 
-export type WebsitePageType = "HOME" | "SERVICE" | "ABOUT" | "CONTACT" | "PRIVACY_POLICY";
+export interface DecisionBucketSummary {
+  bucket_name: string;
+  focus: string;
+  recommended_timeline: string;
+  keyword_count: number;
+  avg_priority_score: number;
+  verified_monthly_volume: number | null;
+  avg_verified_cpc: number | null;
+  top_keywords: string[];
+}
+
+export interface DecisionClusterRecommendation {
+  cluster_name: string;
+  recommended_channel: RecommendedChannel;
+  verdict: string;
+  keyword_count: number;
+  avg_priority_score: number;
+  verified_monthly_volume: number | null;
+  avg_verified_cpc: number | null;
+  landing_page_type: string;
+  recommended_action: string;
+  top_keywords: string[];
+}
+
+export interface DecisionReportData {
+  run_id: string;
+  business_name: string;
+  city_region: string;
+  country_code: string;
+  metrics_verified: boolean;
+  metrics_provider: string;
+  total_keywords: number;
+  organic_keyword_count: number;
+  paid_keyword_count: number;
+  dual_channel_count: number;
+  blog_keyword_count: number;
+  executive_summary: string;
+  buckets: DecisionBucketSummary[];
+  cluster_recommendations: DecisionClusterRecommendation[];
+  decision_rules: string[];
+}
+
+export type WebsiteBusinessModel = "INFORMATIONAL" | "ECOMMERCE";
+
+export type WebsitePageType =
+  | "HOME"
+  | "SERVICES_HUB"
+  | "SERVICE"
+  | "BLOG"
+  | "SHOP"
+  | "PRODUCT_CATEGORY"
+  | "ABOUT"
+  | "CONTACT"
+  | "SHIPPING_POLICY"
+  | "RETURN_POLICY"
+  | "TERMS_CONDITIONS"
+  | "PRIVACY_POLICY";
+
+export interface WebsiteWidgetsConfig {
+  whatsapp_enabled: boolean;
+  whatsapp_number?: string | null;
+  whatsapp_message?: string | null;
+  calendly_enabled: boolean;
+  calendly_url?: string | null;
+  calendly_label?: string;
+  live_chat_enabled: boolean;
+  live_chat_provider?: "BUILTIN" | "TAWK" | "CRISP";
+  live_chat_greeting?: string | null;
+  live_chat_widget_id?: string | null;
+}
+
+export interface EcommerceConfig {
+  currency_code: string;
+  payment_gateways: string[];
+  shipping_summary: string;
+  return_window_days: number;
+}
+
+export interface WebsiteMediaAsset {
+  slot: string;
+  label: string;
+  url: string;
+  alt: string;
+  source: string;
+}
 
 export interface ValidatedWebsitePage {
   page_id: string;
@@ -227,6 +311,10 @@ export interface WebsiteBuildOutput {
   language_code: string;
   website_mode: string;
   cms_type: string;
+  business_model?: WebsiteBusinessModel;
+  widgets?: WebsiteWidgetsConfig;
+  ecommerce_config?: EcommerceConfig;
+  media_assets?: WebsiteMediaAsset[];
   status: string;
   base_url: string;
   home_url: string;
@@ -249,6 +337,9 @@ export interface WebsiteBuildRequest {
   target_audience?: string;
   client_phone: string;
   language_code?: string;
+  business_model?: WebsiteBusinessModel;
+  widgets?: WebsiteWidgetsConfig;
+  ecommerce_config?: EcommerceConfig;
   keywords?: Array<{
     keyword_id?: string;
     keyword_text: string;

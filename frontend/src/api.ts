@@ -1,5 +1,6 @@
 import type {
   BusinessFormPayload,
+  DecisionReportData,
   KeywordSearchOutput,
   ProvidersStatus,
   ResearchJobStatus,
@@ -137,11 +138,28 @@ export function getExportUrl(runId: string, format: "csv" | "json"): string {
   return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
 }
 
+export function getSerpExportUrl(runId: string, format: "csv" | "json"): string {
+  const accessKey = getStoredAccessKey();
+  const base = `/api/v1/research/runs/${runId}/export-serp?format=${format}`;
+  return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
+}
+
+export function fetchDecisionReport(runId: string): Promise<DecisionReportData> {
+  return apiJson<DecisionReportData>(`/api/v1/research/runs/${runId}/decision-report`);
+}
+
+export function getDecisionReportExportUrl(runId: string, format: "csv" | "html"): string {
+  const accessKey = getStoredAccessKey();
+  const base = `/api/v1/research/runs/${runId}/export-report?format=${format}`;
+  return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
+}
+
 export function lookupSerpForRun(
   runId: string,
   query: string,
   countryCode?: string,
-  languageCode?: string
+  languageCode?: string,
+  digDeeper = false
 ): Promise<KeywordSearchOutput> {
   return apiJson<KeywordSearchOutput>(`/api/v1/research/runs/${runId}/serp-lookup`, {
     method: "POST",
@@ -149,6 +167,7 @@ export function lookupSerpForRun(
       query,
       country_code: countryCode,
       language_code: languageCode,
+      dig_deeper: digDeeper,
     }),
   });
 }
@@ -156,7 +175,8 @@ export function lookupSerpForRun(
 export function fetchStandaloneSerp(
   query: string,
   countryCode?: string,
-  languageCode?: string
+  languageCode?: string,
+  digDeeper = false
 ): Promise<import("./types").SerpInsightsSummary> {
   return apiJson<import("./types").SerpInsightsSummary>("/api/v1/serp/insights", {
     method: "POST",
@@ -164,6 +184,7 @@ export function fetchStandaloneSerp(
       query,
       country_code: countryCode,
       language_code: languageCode,
+      dig_deeper: digDeeper,
     }),
   });
 }

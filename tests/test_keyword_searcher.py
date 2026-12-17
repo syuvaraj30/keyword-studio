@@ -884,13 +884,14 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(website.cms_type, "CUSTOM_BUILDER")
             self.assertEqual(website.website_mode, "CREATE_NEW")
             self.assertEqual(website.status, "PUBLISHED")
-            # HOME + 2 SERVICES + ABOUT + CONTACT + PRIVACY_POLICY = 6 pages
-            self.assertEqual(len(website.pages), 6)
+            # HOME + SERVICES_HUB + 2 SERVICES + BLOG + ABOUT + CONTACT + PRIVACY_POLICY = 8 pages
+            self.assertEqual(len(website.pages), 8)
             contact_page = next(p for p in website.pages if p.page_type == WebsitePageType.CONTACT)
             self.assertIn("+91-98400-12345", contact_page.html_content)
             home_page = next(p for p in website.pages if p.page_type == WebsitePageType.HOME)
             self.assertNotIn("<script", home_page.full_html)
             self.assertNotIn("onclick", home_page.full_html)
+            self.assertIn("data:image/svg+xml", home_page.full_html)
 
             # ZIP export check
             zip_data = export_website_zip(website)
@@ -906,6 +907,30 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                     # Protected endpoints enforce access key
                     self.assertEqual(client.get("/api/v1/websites").status_code, 401)
                     headers = {"X-App-Access-Key": "secret-dashboard-key"}
+
+                    # Decision report & SERP export endpoints work cleanly
+                    rep_resp = client.get(
+                        f"/api/v1/research/runs/{stage1_out.metadata.run_id}/decision-report",
+                        headers=headers,
+                    )
+                    self.assertEqual(rep_resp.status_code, 200)
+                    rep_json = rep_resp.json()
+                    self.assertGreaterEqual(rep_json["total_keywords"], 1)
+                    self.assertTrue(len(rep_json["buckets"]) == 4)
+
+                    rep_html = client.get(
+                        f"/api/v1/research/runs/{stage1_out.metadata.run_id}/export-report?format=html",
+                        headers=headers,
+                    )
+                    self.assertEqual(rep_html.status_code, 200)
+                    self.assertIn("Organic SEO vs Paid Search Decision Report", rep_html.text)
+
+                    serp_csv = client.get(
+                        f"/api/v1/research/runs/{stage1_out.metadata.run_id}/export-serp?format=csv",
+                        headers=headers,
+                    )
+                    self.assertEqual(serp_csv.status_code, 200)
+                    self.assertIn("query_or_question", serp_csv.text)
 
                     gen_resp = client.post(
                         "/api/v1/websites/generate",
@@ -929,6 +954,12 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                     home_http = client.get(f"/sites/{site_id}/")
                     self.assertEqual(home_http.status_code, 200)
                     self.assertIn("Lorem Designs", home_http.text)
+
+                    services_hub_http = client.get(f"/sites/{site_id}/services")
+                    self.assertEqual(services_hub_http.status_code, 200)
+
+                    blog_http = client.get(f"/sites/{site_id}/blog")
+                    self.assertEqual(blog_http.status_code, 200)
 
                     privacy_http = client.get(f"/sites/{site_id}/privacy-policy")
                     self.assertEqual(privacy_http.status_code, 200)
@@ -1007,6 +1038,114 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
 
         # Avoid unused import warnings and ensure ZIP helper uses sitemap.xml
         _ = export_website_zip
+
+    async def test_ecommerce_website_builder_policies_media_and_widgets(self) -> None:
+        from app.models import (
+            EcommerceConfig,
+            GeneratedPageDraft,
+            GeneratedPagesResponse,
+            WebsiteBuildInput,
+            WebsiteBusinessModel,
+            WebsitePageType,
+            WebsiteWidgetsConfig,
+        )
+        from app.storage.db import DatabaseStore
+        from app.website_builder.pipeline import build_website
+        from fastapi.testclient import TestClient
+        from app.main import app, get_settings, get_website_generator
+
+        class EmptyEcommerceGenerator:
+            last_used_model = "gemini-4-hydrogen"
+
+            async def generate_core_pages(self, **kwargs) -> GeneratedPagesResponse:
+                # Minimal HOME draft so deterministic validation populates SHOP, PRODUCT_CATEGORY,
+                # SHIPPING_POLICY, RETURN_POLICY, TERMS_CONDITIONS, ABOUT, CONTACT, PRIVACY_POLICY
+                return GeneratedPagesResponse(
+                    pages=[
+                        GeneratedPageDraft(
+                            page_type=WebsitePageType.HOME,
+                            service_name=None,
+                            title="Artisan Home Store | Handcrafted Furniture",
+                            meta_description="Shop solid wood furniture online with insured India shipping.",
+                            slug="index",
+                            primary_keyword="buy wood furniture online",
+                            html_content="<section class='hero-intro'><h2>Solid Wood Furniture Store</h2><p>Direct delivery across Coimbatore and South India.</p></section>",
+                        )
+                    ]
+                )
+
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = DatabaseStore(str(Path(tmpdir) / "ecom_test.db"))
+            await db.init()
+            test_settings = Settings(gemini_api_key="test-key", app_access_key="")
+
+            website = await build_website(
+                payload=WebsiteBuildInput(
+                    business_name="Kovai Woodcraft Store",
+                    business_description="Handcrafted teakwood home furniture delivered nationwide.",
+                    services=["Teak Dining Tables", "Modular Wardrobes"],
+                    location_city_region="Coimbatore, Tamil Nadu",
+                    client_phone="+91-98400-55555",
+                    business_model=WebsiteBusinessModel.ECOMMERCE,
+                    ecommerce_config=EcommerceConfig(
+                        currency_code="INR",
+                        payment_gateways=["Razorpay", "UPI", "Cash on Delivery"],
+                        shipping_summary="Insured doorstep dispatch within 5-7 business days.",
+                        return_window_days=14,
+                    ),
+                    widgets=WebsiteWidgetsConfig(
+                        whatsapp_enabled=True,
+                        whatsapp_number="+91-98400-55555",
+                        calendly_enabled=True,
+                        calendly_url="https://calendly.com/kovai-woodcraft/30min",
+                        live_chat_enabled=True,
+                        live_chat_greeting="Hello! Ask about custom dimensions or delivery dates.",
+                    ),
+                ),
+                generator=EmptyEcommerceGenerator(),
+                db_store=db,
+                settings=test_settings,
+            )
+
+            self.assertEqual(website.business_model, WebsiteBusinessModel.ECOMMERCE)
+            # HOME + SHOP + 2 PRODUCT_CATEGORY + ABOUT + CONTACT + SHIPPING + RETURN + TERMS + PRIVACY = 10 pages
+            self.assertEqual(len(website.pages), 10)
+            self.assertGreaterEqual(len(website.media_assets), 4)
+
+            page_types = {p.page_type for p in website.pages}
+            self.assertTrue(
+                {
+                    WebsitePageType.HOME,
+                    WebsitePageType.SHOP,
+                    WebsitePageType.PRODUCT_CATEGORY,
+                    WebsitePageType.SHIPPING_POLICY,
+                    WebsitePageType.RETURN_POLICY,
+                    WebsitePageType.TERMS_CONDITIONS,
+                    WebsitePageType.PRIVACY_POLICY,
+                }.issubset(page_types)
+            )
+
+            shop_page = next(p for p in website.pages if p.page_type == WebsitePageType.SHOP)
+            self.assertIn("Razorpay", shop_page.full_html)
+            self.assertIn("WhatsApp Chat", shop_page.full_html)
+            self.assertIn("https://calendly.com/kovai-woodcraft/30min", shop_page.full_html)
+            self.assertIn("Live Chat", shop_page.full_html)
+
+            app.dependency_overrides[get_settings] = lambda: test_settings
+            app.dependency_overrides[get_website_generator] = lambda: EmptyEcommerceGenerator()
+            try:
+                with TestClient(app) as client:
+                    app.state.db_store = db
+                    site_id = str(website.website_id)
+                    self.assertEqual(client.get(f"/sites/{site_id}/shop").status_code, 200)
+                    self.assertEqual(client.get(f"/sites/{site_id}/shop/teak-dining-tables").status_code, 200)
+                    self.assertEqual(client.get(f"/sites/{site_id}/shipping-policy").status_code, 200)
+                    self.assertEqual(client.get(f"/sites/{site_id}/return-policy").status_code, 200)
+                    self.assertEqual(client.get(f"/sites/{site_id}/terms-conditions").status_code, 200)
+            finally:
+                app.dependency_overrides.clear()
 
 
 if __name__ == "__main__":
