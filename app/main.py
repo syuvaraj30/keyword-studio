@@ -1042,11 +1042,18 @@ if (FRONTEND_DIST_DIR / "assets").exists():
     )
 
 
-@app.get("/", include_in_schema=False)
+_NO_CACHE_HTML_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_dashboard() -> Response:
     index_file = FRONTEND_DIST_DIR / "index.html"
     if index_file.exists():
-        return FileResponse(str(index_file))
+        return FileResponse(str(index_file), headers=_NO_CACHE_HTML_HEADERS)
     return Response(
         content=(
             "<html><body style='font-family:sans-serif;padding:2rem'>"
@@ -1055,4 +1062,5 @@ async def serve_dashboard() -> Response:
             "<a href='/docs'>/docs</a>.</p></body></html>"
         ),
         media_type="text/html",
+        headers=_NO_CACHE_HTML_HEADERS,
     )

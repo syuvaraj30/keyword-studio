@@ -1594,6 +1594,17 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                 finally:
                     app.dependency_overrides.clear()
 
+    def test_dashboard_head_and_no_cache_headers(self) -> None:
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        with TestClient(app) as client:
+            head_resp = client.head("/")
+            self.assertEqual(head_resp.status_code, 200)
+            get_resp = client.get("/")
+            self.assertEqual(get_resp.status_code, 200)
+            self.assertIn("no-store", get_resp.headers.get("cache-control", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
