@@ -22,6 +22,7 @@ import { KeywordDrawer } from "./KeywordDrawer";
 import { SerpInsightsTab } from "./SerpInsightsTab";
 import { WebsiteBuilderTab } from "./WebsiteBuilderTab";
 import { DecisionReportTab } from "./DecisionReportTab";
+import { SeoBacklinksTab } from "./SeoBacklinksTab";
 
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
@@ -94,7 +95,7 @@ export function ResultsDashboard({
   onUnauthorized,
   onNewResearch,
 }: ResultsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "website">("keywords");
+  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "website" | "backlinks">("keywords");
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");
@@ -296,9 +297,23 @@ export function ResultsDashboard({
         >
           <span>Website Builder (Stage 2)</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("backlinks")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "backlinks"
+              ? "bg-slate-900 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>SEO Backlinks Hub (Stage 3)</span>
+        </button>
       </div>
 
-      {activeTab === "website" ? (
+      {activeTab === "backlinks" ? (
+        <SeoBacklinksTab run={run} onUnauthorized={onUnauthorized} />
+      ) : activeTab === "website" ? (
         <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "report" ? (
         <DecisionReportTab run={run} onUnauthorized={onUnauthorized} />

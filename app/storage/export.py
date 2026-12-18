@@ -7,7 +7,7 @@ import html
 import io
 
 from app.decision_report import build_decision_report
-from app.models import KeywordSearchOutput
+from app.models import KeywordSearchOutput, SeoSiteSubmissionItem
 
 
 def export_run_csv(output: KeywordSearchOutput) -> str:
@@ -282,3 +282,57 @@ def export_decision_report_html(output: KeywordSearchOutput) -> str:
 </body>
 </html>
 """
+
+
+def export_seo_submissions_csv(items: list[SeoSiteSubmissionItem]) -> str:
+    """Serialize Stage 3 Off-Page SEO target site kits and verification status into CSV."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "business_name",
+            "target_site_url",
+            "target_site_domain",
+            "platform_type",
+            "status",
+            "anchor_text",
+            "target_backlink_url",
+            "headline",
+            "summary_bio",
+            "body_copy",
+            "image_title",
+            "image_caption",
+            "video_title",
+            "video_hook",
+            "published_url",
+            "backlink_found",
+            "rel_attribute",
+            "verified_http_status",
+            "gate_notice",
+        ]
+    )
+    for item in items:
+        writer.writerow(
+            [
+                item.business_name,
+                item.target_site_url,
+                item.target_site_domain,
+                item.platform_type,
+                item.status.value,
+                item.anchor_text,
+                item.target_backlink_url,
+                item.text_package.headline if item.text_package else "",
+                item.text_package.summary_bio if item.text_package else "",
+                item.text_package.body_copy if item.text_package else "",
+                item.image_package.image_title if item.image_package else "",
+                item.image_package.caption if item.image_package else "",
+                item.video_package.video_title if item.video_package else "",
+                item.video_package.hook_line if item.video_package else "",
+                item.published_url or "",
+                item.backlink_found if item.backlink_found is not None else "",
+                item.rel_attribute or "",
+                item.verified_http_status if item.verified_http_status is not None else "",
+                item.gate_notice or "",
+            ]
+        )
+    return "\ufeff" + buf.getvalue()

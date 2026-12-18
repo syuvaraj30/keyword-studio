@@ -32,6 +32,10 @@ from app.models import (
     KeywordSelectionUpdate,
     ResearchJobStatus,
     RunSummaryItem,
+    SeoOutreachGenerateRequest,
+    SeoSiteSubmissionItem,
+    SeoSubmissionUpdateRequest,
+    SeoVerifyBacklinkRequest,
     SerpInsightsSummary,
     SerpLookupRequest,
     WebsiteBuildInput,
@@ -52,12 +56,20 @@ from app.providers.serp import (
     SerpInsightsProvider,
 )
 from app.decision_report import build_decision_report
+from app.seo_outreach.service import (
+    GeminiOutreachGenerator,
+    OutreachKitGenerator,
+    generate_outreach_for_sites,
+    validate_public_http_url,
+    verify_published_backlink,
+)
 from app.storage.db import DatabaseStore
 from app.storage.export import (
     export_decision_report_csv,
     export_decision_report_html,
     export_run_csv,
     export_run_json,
+    export_seo_submissions_csv,
     export_serp_csv,
     export_serp_json,
 )
@@ -224,6 +236,18 @@ def get_website_generator(
         api_key=settings.gemini_api_key,
         settings=settings,
         primary_model=settings.gemini_website_model,
+    )
+
+
+def get_outreach_generator(
+    settings: Settings = Depends(get_settings),
+) -> Optional[OutreachKitGenerator]:
+    if not settings.gemini_api_key:
+        return None
+    return GeminiOutreachGenerator(
+        api_key=settings.gemini_api_key,
+        settings=settings,
+        primary_model=settings.gemini_expansion_model,
     )
 
 
@@ -848,6 +872,131 @@ async def serve_published_llms_txt(
     return Response(
         content=build_llms_txt(website, base_origin=origin),
         media_type="text/plain; charset=utf-8",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: Off-Page SEO, Multi-Format Content & Backlink Verification API
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/v1/seo-outreach/generate", response_model=list[SeoSiteSubmissionItem])
+async def generate_seo_outreach_kits(
+    payload: SeoOutreachGenerateRequest,
+    generator: Optional[OutreachKitGenerator] = Depends(get_outreach_generator),
+    http_client: httpx.AsyncClient = Depends(get_http_client),
+    db_store: DatabaseStore = Depends(get_db_store),
+    settings: Settings = Depends(get_settings),
+) -> list[SeoSiteSubmissionItem]:
+    try:
+        return await generate_outreach_for_sites(
+            payload=payload,
+            db_store=db_store,
+            settings=settings,
+            generator=generator,
+            http_client=http_client,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Stage 3 SEO outreach generation failed")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/seo-outreach/submissions", response_model=list[SeoSiteSubmissionItem])
+async def list_seo_outreach_submissions(
+    run_id: Optional[UUID] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> list[SeoSiteSubmissionItem]:
+    return await db_store.list_seo_submissions(
+        run_id=str(run_id) if run_id else None,
+        limit=limit,
+    )
+
+
+@app.patch(
+    "/api/v1/seo-outreach/submissions/{submission_id}",
+    response_model=SeoSiteSubmissionItem,
+)
+async def update_seo_outreach_submission(
+    submission_id: UUID,
+    patch: SeoSubmissionUpdateRequest,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> SeoSiteSubmissionItem:
+    item = await db_store.get_seo_submission(str(submission_id))
+    if item is None:
+        raise HTTPException(status_code=404, detail="SEO submission not found.")
+    if patch.status is not None:
+        item.status = patch.status
+    if patch.published_url is not None:
+        item.published_url = (
+            validate_public_http_url(patch.published_url)
+            if patch.published_url.strip()
+            else None
+        )
+    if patch.notes is not None:
+        item.notes = patch.notes
+    item.updated_at = datetime.now(timezone.utc)
+    await db_store.save_seo_submissions([item])
+    return item
+
+
+@app.post(
+    "/api/v1/seo-outreach/submissions/{submission_id}/verify",
+    response_model=SeoSiteSubmissionItem,
+)
+async def verify_seo_outreach_backlink(
+    submission_id: UUID,
+    payload: SeoVerifyBacklinkRequest,
+    http_client: httpx.AsyncClient = Depends(get_http_client),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> SeoSiteSubmissionItem:
+    item = await db_store.get_seo_submission(str(submission_id))
+    if item is None:
+        raise HTTPException(status_code=404, detail="SEO submission not found.")
+    try:
+        return await verify_published_backlink(
+            submission=item,
+            published_url=payload.published_url,
+            http_client=http_client,
+            db_store=db_store,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not fetch live URL for verification: {exc}",
+        ) from exc
+
+
+@app.delete("/api/v1/seo-outreach/submissions/{submission_id}")
+async def delete_seo_outreach_submission(
+    submission_id: UUID,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> dict[str, bool]:
+    deleted = await db_store.delete_seo_submission(str(submission_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="SEO submission not found.")
+    return {"deleted": True}
+
+
+@app.get("/api/v1/seo-outreach/export")
+async def export_seo_outreach_csv_route(
+    run_id: Optional[UUID] = Query(default=None),
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    items = await db_store.list_seo_submissions(
+        run_id=str(run_id) if run_id else None,
+        limit=200,
+    )
+    return Response(
+        content=export_seo_submissions_csv(items),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="seo_outreach_kits.csv"'},
     )
 
 

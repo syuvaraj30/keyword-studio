@@ -1246,6 +1246,132 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gen.last_used_model, "gemini-4-hydrogen")
         gen._client.client.aio.interactions.create.assert_awaited_once()
 
+    async def test_stage3_seo_outreach_kits_and_backlink_verification(self) -> None:
+        from pathlib import Path
+        import httpx
+        from fastapi.testclient import TestClient
+        from app.main import app, get_http_client, get_outreach_generator, get_settings
+        from app.models import (
+            LLMSiteKitResponse,
+            OutreachVideoScene,
+            SeoOutreachGenerateRequest,
+            SeoSubmissionStatus,
+        )
+        from app.seo_outreach.service import (
+            generate_outreach_for_sites,
+            validate_public_http_url,
+            verify_published_backlink,
+        )
+        from app.storage.db import DatabaseStore
+
+        with self.assertRaises(ValueError):
+            validate_public_http_url("http://127.0.0.1:8000/admin")
+        with self.assertRaises(ValueError):
+            validate_public_http_url("http://192.168.1.5/test")
+        self.assertEqual(validate_public_http_url("medium.com"), "https://medium.com")
+
+        def mock_handler(request: httpx.Request) -> httpx.Response:
+            host = request.url.host or ""
+            if "captcha-site.example" in host:
+                return httpx.Response(
+                    403,
+                    text="<html><title>Submit Site</title><div class='g-recaptcha'>Verify you are human</div></html>",
+                )
+            if "medium.example" in host and "/my-post" in request.url.path:
+                return httpx.Response(
+                    200,
+                    text="<html><body><article><a href='https://loremdesigns.in?utm_source=medium'>modular kitchen coimbatore</a></article></body></html>",
+                )
+            return httpx.Response(
+                200,
+                text="<html><title>Medium Publishing</title><meta name='description' content='Write and share stories'/></html>",
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(mock_handler)) as mock_http:
+            class FakeOutreachGen:
+                async def generate_site_kit(self, **kwargs) -> LLMSiteKitResponse:
+                    return LLMSiteKitResponse(
+                        platform_type=kwargs["platform_hint"],
+                        headline=f"Guide: {kwargs['anchor_text']}",
+                        summary_bio="Coimbatore interior studio focused on modular spaces.",
+                        body_copy=f"See our work on {kwargs['anchor_text']} at {kwargs['target_backlink_url']}.",
+                        image_title=f"{kwargs['anchor_text']} Visual",
+                        image_alt_text="Interior layout graphic",
+                        image_caption="Coimbatore studio projects",
+                        image_design_brief="Warm editorial layout with accent border",
+                        video_title="Kitchen Planning Walkthrough",
+                        video_hook="3 things to check before modular kitchen installation",
+                        video_scenes=[
+                            OutreachVideoScene(
+                                timecode="0:00-0:10",
+                                visual_direction="Show kitchen layout drawing",
+                                voiceover_line="Start with workflow zoning.",
+                                on_screen_text="Step 1: Layout",
+                            )
+                        ],
+                        video_description=f"Details: {kwargs['target_backlink_url']}",
+                        hashtags=["#InteriorDesign", "#Coimbatore"],
+                    )
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                db = DatabaseStore(str(Path(tmpdir) / "seo3.db"))
+                await db.init()
+                test_settings = Settings(gemini_api_key="test-key", app_access_key="")
+
+                items = await generate_outreach_for_sites(
+                    payload=SeoOutreachGenerateRequest(
+                        business_name="Lorem Designs",
+                        business_description="Interior design studio in Coimbatore.",
+                        location_city_region="Coimbatore, Tamil Nadu",
+                        target_backlink_url="https://loremdesigns.in",
+                        target_sites=["https://medium.example", "https://captcha-site.example"],
+                        anchor_keywords=["modular kitchen coimbatore"],
+                    ),
+                    db_store=db,
+                    settings=test_settings,
+                    generator=FakeOutreachGen(),
+                    http_client=mock_http,
+                )
+
+                self.assertEqual(len(items), 2)
+                normal = next(i for i in items if "medium.example" in i.target_site_domain)
+                gated = next(i for i in items if "captcha-site.example" in i.target_site_domain)
+                self.assertEqual(normal.status, SeoSubmissionStatus.READY_TO_POST)
+                self.assertEqual(gated.status, SeoSubmissionStatus.MANUAL_VERIFICATION_REQUIRED)
+                self.assertIsNotNone(normal.text_package)
+                self.assertIsNotNone(normal.image_package)
+                self.assertIsNotNone(normal.video_package)
+                self.assertTrue(normal.image_package.svg_data_uri.startswith("data:image/svg+xml"))
+
+                # Verify live backlink after user posts
+                verified = await verify_published_backlink(
+                    submission=normal,
+                    published_url="https://medium.example/my-post",
+                    http_client=mock_http,
+                    db_store=db,
+                )
+                self.assertEqual(verified.status, SeoSubmissionStatus.BACKLINK_VERIFIED)
+                self.assertTrue(verified.backlink_found)
+                self.assertEqual(verified.verified_http_status, 200)
+                self.assertEqual(verified.rel_attribute, "dofollow")
+
+                # FastAPI route & CSV export check
+                app.dependency_overrides[get_settings] = lambda: test_settings
+                app.dependency_overrides[get_http_client] = lambda: mock_http
+                app.dependency_overrides[get_outreach_generator] = lambda: FakeOutreachGen()
+                try:
+                    with TestClient(app) as client:
+                        app.state.db_store = db
+                        list_r = client.get("/api/v1/seo-outreach/submissions")
+                        self.assertEqual(list_r.status_code, 200)
+                        self.assertEqual(len(list_r.json()), 2)
+
+                        exp_r = client.get("/api/v1/seo-outreach/export")
+                        self.assertEqual(exp_r.status_code, 200)
+                        self.assertIn("target_site_url", exp_r.text)
+                finally:
+                    app.dependency_overrides.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

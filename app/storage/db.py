@@ -16,6 +16,7 @@ from app.models import (
     KeywordSelectionUpdate,
     RawKeywordIdea,
     RunSummaryItem,
+    SeoSiteSubmissionItem,
     SerpInsightsSummary,
     WebsiteBuildOutput,
     WebsiteSummaryItem,
@@ -83,6 +84,21 @@ class DatabaseStore:
                     page_count INTEGER NOT NULL,
                     output_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS seo_submissions (
+                    submission_id TEXT PRIMARY KEY,
+                    run_id TEXT,
+                    website_id TEXT,
+                    business_name TEXT NOT NULL,
+                    target_site_url TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
                 )
                 """
             )
@@ -521,3 +537,77 @@ class DatabaseStore:
         self, run_id: str
     ) -> Optional[KeywordSearchOutput]:
         return await self.get_run(run_id)
+
+    # -----------------------------------------------------------------------
+    # Stage 3: Off-Page SEO & Backlink Submissions (`seo_submissions` table)
+    # -----------------------------------------------------------------------
+
+    async def save_seo_submissions(self, items: list[SeoSiteSubmissionItem]) -> None:
+        if not items:
+            return
+        rows = [
+            (
+                str(item.submission_id),
+                str(item.run_id) if item.run_id else None,
+                str(item.website_id) if item.website_id else None,
+                item.business_name,
+                item.target_site_url,
+                item.status.value,
+                item.model_dump_json(),
+                item.created_at.isoformat(),
+                item.updated_at.isoformat(),
+            )
+            for item in items
+        ]
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.executemany(
+                """
+                INSERT INTO seo_submissions (
+                    submission_id, run_id, website_id, business_name,
+                    target_site_url, status, payload_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(submission_id) DO UPDATE SET
+                    status = excluded.status,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                rows,
+            )
+            await db.commit()
+
+    async def list_seo_submissions(
+        self, run_id: Optional[str] = None, limit: int = 100
+    ) -> list[SeoSiteSubmissionItem]:
+        items: list[SeoSiteSubmissionItem] = []
+        async with aiosqlite.connect(self.db_path) as db:
+            if run_id:
+                query = "SELECT payload_json FROM seo_submissions WHERE run_id = ? ORDER BY created_at DESC LIMIT ?"
+                params: tuple[object, ...] = (run_id, limit)
+            else:
+                query = "SELECT payload_json FROM seo_submissions ORDER BY created_at DESC LIMIT ?"
+                params = (limit,)
+            async with db.execute(query, params) as cursor:
+                async for (payload_json,) in cursor:
+                    items.append(SeoSiteSubmissionItem.model_validate_json(payload_json))
+        return items
+
+    async def get_seo_submission(self, submission_id: str) -> Optional[SeoSiteSubmissionItem]:
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT payload_json FROM seo_submissions WHERE submission_id = ?",
+                (submission_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                if not row:
+                    return None
+                return SeoSiteSubmissionItem.model_validate_json(row[0])
+
+    async def delete_seo_submission(self, submission_id: str) -> bool:
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute(
+                "DELETE FROM seo_submissions WHERE submission_id = ?",
+                (submission_id,),
+            )
+            await db.commit()
+            return cursor.rowcount > 0

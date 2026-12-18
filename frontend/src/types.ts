@@ -362,3 +362,83 @@ export interface BusinessFormPayload {
   existing_website_url: string | null;
   metrics_provider_override: string | null;
 }
+
+export type SeoSubmissionStatus =
+  | "READY_TO_POST"
+  | "MANUAL_VERIFICATION_REQUIRED"
+  | "USER_POSTED"
+  | "BACKLINK_VERIFIED"
+  | "LINK_NOT_FOUND";
+
+export interface OutreachVideoScene {
+  timecode: string;
+  visual_direction: string;
+  voiceover_line: string;
+  on_screen_text: string;
+}
+
+export interface OutreachTextPackage {
+  headline: string;
+  summary_bio: string;
+  body_copy: string;
+  anchor_text: string;
+  target_url_with_utm: string;
+  html_snippet: string;
+}
+
+export interface OutreachImagePackage {
+  image_title: string;
+  alt_text: string;
+  caption: string;
+  design_brief: string;
+  svg_data_uri: string;
+}
+
+export interface OutreachVideoPackage {
+  video_title: string;
+  duration_seconds: number;
+  hook_line: string;
+  scenes: OutreachVideoScene[];
+  description_with_link: string;
+  hashtags: string[];
+}
+
+export interface SeoSiteSubmissionItem {
+  submission_id: string;
+  run_id: string | null;
+  website_id: string | null;
+  business_name: string;
+  target_site_url: string;
+  target_site_domain: string;
+  site_title: string;
+  platform_type: string;
+  requires_manual_signin: boolean;
+  gate_notice: string | null;
+  target_backlink_url: string;
+  anchor_text: string;
+  status: SeoSubmissionStatus;
+  text_package: OutreachTextPackage | null;
+  image_package: OutreachImagePackage | null;
+  video_package: OutreachVideoPackage | null;
+  published_url: string | null;
+  verified_http_status: number | null;
+  backlink_found: boolean | null;
+  rel_attribute: string | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SeoOutreachGenerateRequest {
+  run_id?: string;
+  website_id?: string;
+  business_name?: string;
+  business_description?: string;
+  location_city_region?: string;
+  target_backlink_url: string;
+  target_sites: string[];
+  anchor_keywords?: string[];
+  include_text: boolean;
+  include_image: boolean;
+  include_video: boolean;
+}

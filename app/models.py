@@ -583,3 +583,117 @@ class WebsiteBuildOutput(BaseModel):
     pages: list[ValidatedWebsitePage] = Field(default_factory=list)
     validation_warnings: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: Off-Page SEO, Multi-Format Distribution & Backlink Tracking Models
+# ---------------------------------------------------------------------------
+
+
+class SeoSubmissionStatus(str, Enum):
+    READY_TO_POST = "READY_TO_POST"
+    MANUAL_VERIFICATION_REQUIRED = "MANUAL_VERIFICATION_REQUIRED"
+    USER_POSTED = "USER_POSTED"
+    BACKLINK_VERIFIED = "BACKLINK_VERIFIED"
+    LINK_NOT_FOUND = "LINK_NOT_FOUND"
+
+
+class OutreachVideoScene(BaseModel):
+    timecode: str
+    visual_direction: str
+    voiceover_line: str
+    on_screen_text: str
+
+
+class OutreachTextPackage(BaseModel):
+    headline: str
+    summary_bio: str
+    body_copy: str
+    anchor_text: str
+    target_url_with_utm: str
+    html_snippet: str
+
+
+class OutreachImagePackage(BaseModel):
+    image_title: str
+    alt_text: str
+    caption: str
+    design_brief: str
+    svg_data_uri: str
+
+
+class OutreachVideoPackage(BaseModel):
+    video_title: str
+    duration_seconds: int = 35
+    hook_line: str
+    scenes: list[OutreachVideoScene] = Field(default_factory=list)
+    description_with_link: str
+    hashtags: list[str] = Field(default_factory=list)
+
+
+class LLMSiteKitResponse(BaseModel):
+    """Strict JSON schema for Gemini per-site Text, Image, and Video outreach kit."""
+
+    platform_type: str
+    headline: str
+    summary_bio: str
+    body_copy: str
+    image_title: str
+    image_alt_text: str
+    image_caption: str
+    image_design_brief: str
+    video_title: str
+    video_hook: str
+    video_scenes: list[OutreachVideoScene] = Field(default_factory=list)
+    video_description: str
+    hashtags: list[str] = Field(default_factory=list)
+
+
+class SeoOutreachGenerateRequest(BaseModel):
+    run_id: Optional[UUID] = None
+    website_id: Optional[UUID] = None
+    business_name: Optional[str] = None
+    business_description: Optional[str] = None
+    location_city_region: Optional[str] = None
+    target_backlink_url: str = Field(..., min_length=4, max_length=500)
+    target_sites: list[str] = Field(..., min_length=1, max_length=25)
+    anchor_keywords: list[str] = Field(default_factory=list)
+    include_text: bool = True
+    include_image: bool = True
+    include_video: bool = True
+
+
+class SeoSubmissionUpdateRequest(BaseModel):
+    status: Optional[SeoSubmissionStatus] = None
+    published_url: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class SeoVerifyBacklinkRequest(BaseModel):
+    published_url: Optional[str] = None
+
+
+class SeoSiteSubmissionItem(BaseModel):
+    submission_id: UUID = Field(default_factory=uuid4)
+    run_id: Optional[UUID] = None
+    website_id: Optional[UUID] = None
+    business_name: str
+    target_site_url: str
+    target_site_domain: str
+    site_title: str = ""
+    platform_type: str = "Web Directory / Community"
+    requires_manual_signin: bool = True
+    gate_notice: Optional[str] = None
+    target_backlink_url: str
+    anchor_text: str
+    status: SeoSubmissionStatus = SeoSubmissionStatus.READY_TO_POST
+    text_package: Optional[OutreachTextPackage] = None
+    image_package: Optional[OutreachImagePackage] = None
+    video_package: Optional[OutreachVideoPackage] = None
+    published_url: Optional[str] = None
+    verified_http_status: Optional[int] = None
+    backlink_found: Optional[bool] = None
+    rel_attribute: Optional[str] = None
+    notes: str = ""
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

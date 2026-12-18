@@ -7,6 +7,9 @@ import type {
   RunSummaryItem,
   SearchIntent,
   RecommendedChannel,
+  SeoOutreachGenerateRequest,
+  SeoSiteSubmissionItem,
+  SeoSubmissionStatus,
   WebsiteBuildOutput,
   WebsiteBuildRequest,
   WebsiteSummaryItem,
@@ -209,4 +212,60 @@ export function getWebsiteZipUrl(websiteId: string): string {
   const accessKey = getStoredAccessKey();
   const base = `/api/v1/websites/${websiteId}/export`;
   return accessKey ? `${base}?access_key=${encodeURIComponent(accessKey)}` : base;
+}
+
+export function generateSeoOutreach(
+  payload: SeoOutreachGenerateRequest
+): Promise<SeoSiteSubmissionItem[]> {
+  return apiJson<SeoSiteSubmissionItem[]>("/api/v1/seo-outreach/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listSeoSubmissions(runId?: string): Promise<SeoSiteSubmissionItem[]> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  return apiJson<SeoSiteSubmissionItem[]>(`/api/v1/seo-outreach/submissions${query}`);
+}
+
+export function updateSeoSubmission(
+  submissionId: string,
+  patch: {
+    status?: SeoSubmissionStatus;
+    published_url?: string;
+    notes?: string;
+  }
+): Promise<SeoSiteSubmissionItem> {
+  return apiJson<SeoSiteSubmissionItem>(`/api/v1/seo-outreach/submissions/${submissionId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function verifySeoBacklink(
+  submissionId: string,
+  publishedUrl?: string
+): Promise<SeoSiteSubmissionItem> {
+  return apiJson<SeoSiteSubmissionItem>(
+    `/api/v1/seo-outreach/submissions/${submissionId}/verify`,
+    {
+      method: "POST",
+      body: JSON.stringify({ published_url: publishedUrl || undefined }),
+    }
+  );
+}
+
+export function deleteSeoSubmission(submissionId: string): Promise<{ deleted: boolean }> {
+  return apiJson<{ deleted: boolean }>(`/api/v1/seo-outreach/submissions/${submissionId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getSeoOutreachExportUrl(runId?: string): string {
+  const accessKey = getStoredAccessKey();
+  const params = new URLSearchParams();
+  if (runId) params.set("run_id", runId);
+  if (accessKey) params.set("access_key", accessKey);
+  const qs = params.toString();
+  return qs ? `/api/v1/seo-outreach/export?${qs}` : "/api/v1/seo-outreach/export";
 }
