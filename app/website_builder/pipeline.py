@@ -89,71 +89,78 @@ async def build_website(
     blog_topics = list(payload.blog_topics)
 
     # Hydrate missing Stage 0 & Stage 1 inputs from a saved Stage 1 run if run_id is provided
+    run_id_for_output = payload.run_id
     if payload.run_id is not None:
-        if db_store is None:
-            raise ValueError("Database store is required when resolving run_id.")
-        run = await db_store.get_run(str(payload.run_id))
+        run = await db_store.get_run(str(payload.run_id)) if db_store is not None else None
         if run is None:
-            raise LookupError(f"Stage 1 research run {payload.run_id} not found.")
-        stored_biz = await db_store.get_run_business_info(str(payload.run_id))
+            # If inline business details were supplied alongside a stale run_id (e.g. after server restart),
+            # proceed cleanly with the supplied inline fields instead of failing with 404.
+            if business_name and business_description:
+                run_id_for_output = None
+            elif db_store is None:
+                raise ValueError("Database store is required when resolving run_id.")
+            else:
+                raise LookupError(f"Stage 1 research run {payload.run_id} not found.")
+        else:
+            stored_biz = await db_store.get_run_business_info(str(payload.run_id))
 
-        business_name = business_name or run.business_name
-        client_id = client_id or run.client_id
-        location_city_region = location_city_region or run.localization.city_region
-        language_code = payload.language_code or run.localization.language_code
+            business_name = business_name or run.business_name
+            client_id = client_id or run.client_id
+            location_city_region = location_city_region or run.localization.city_region
+            language_code = payload.language_code or run.localization.language_code
 
-        if not blog_topics:
-            paa_qs = [p.question for p in run.serp_insights.people_also_ask[:4]]
-            info_kws = [
-                k.keyword_text
-                for k in run.keywords
-                if k.recommended_channel.value == "SEO_BLOG" or k.search_intent.value == "informational"
-            ][:5]
-            blog_topics = list(dict.fromkeys([*paa_qs, *info_kws]))[:6]
+            if not blog_topics:
+                paa_qs = [p.question for p in run.serp_insights.people_also_ask[:4]]
+                info_kws = [
+                    k.keyword_text
+                    for k in run.keywords
+                    if k.recommended_channel.value == "SEO_BLOG" or k.search_intent.value == "informational"
+                ][:5]
+                blog_topics = list(dict.fromkeys([*paa_qs, *info_kws]))[:6]
 
-        if stored_biz is not None:
-            business_description = business_description or stored_biz.business_description
-            if not services:
-                services = list(stored_biz.services)
-            if target_audience_raw is None:
-                target_audience_raw = stored_biz.target_audience
+            if stored_biz is not None:
+                business_description = business_description or stored_biz.business_description
+                if not services:
+                    services = list(stored_biz.services)
+                if target_audience_raw is None:
+                    target_audience_raw = stored_biz.target_audience
 
-        if not business_description:
-            business_description = run.strategy_summary.rationale or (
-                f"{business_name} provides specialized services in {location_city_region}."
-            )
-
-        if not keywords:
-            keywords = [
-                WebsiteKeywordInput(
-                    keyword_id=kw.keyword_id,
-                    keyword_text=kw.keyword_text,
-                    keyword_cluster=kw.cluster_name,
-                    search_intent=kw.search_intent,
-                    recommended_channel=kw.recommended_channel,
-                    is_selected=kw.is_selected,
+            if not business_description:
+                business_description = run.strategy_summary.rationale or (
+                    f"{business_name} provides specialized services in {location_city_region}."
                 )
-                for kw in run.keywords
-            ]
 
-        if not services:
-            import re
+            if not keywords:
+                keywords = [
+                    WebsiteKeywordInput(
+                        keyword_id=kw.keyword_id,
+                        keyword_text=kw.keyword_text,
+                        keyword_cluster=kw.cluster_name,
+                        search_intent=kw.search_intent,
+                        recommended_channel=kw.recommended_channel,
+                        is_selected=kw.is_selected,
+                    )
+                    for kw in run.keywords
+                ]
 
-            ignored = re.compile(
-                r"brand|reputation|guide|cost|pricing|informational|faq|question",
-                re.IGNORECASE,
-            )
-            derived_clusters = [
-                c.cluster_name
-                for c in run.clusters
-                if c.recommended_channel
-                in (RecommendedChannel.SEO_SERVICE_PAGE, RecommendedChannel.BOTH)
-                and not ignored.search(c.cluster_name)
-            ]
-            fallback_clusters = [
-                c.cluster_name for c in run.clusters if not ignored.search(c.cluster_name)
-            ]
-            services = (derived_clusters or fallback_clusters or [c.cluster_name for c in run.clusters])[:5]
+            if not services:
+                import re
+
+                ignored = re.compile(
+                    r"brand|reputation|guide|cost|pricing|informational|faq|question",
+                    re.IGNORECASE,
+                )
+                derived_clusters = [
+                    c.cluster_name
+                    for c in run.clusters
+                    if c.recommended_channel
+                    in (RecommendedChannel.SEO_SERVICE_PAGE, RecommendedChannel.BOTH)
+                    and not ignored.search(c.cluster_name)
+                ]
+                fallback_clusters = [
+                    c.cluster_name for c in run.clusters if not ignored.search(c.cluster_name)
+                ]
+                services = (derived_clusters or fallback_clusters or [c.cluster_name for c in run.clusters])[:5]
 
     if not business_name or not business_description:
         raise ValueError(
@@ -270,7 +277,7 @@ async def build_website(
 
     website = WebsiteBuildOutput(
         website_id=website_id,
-        run_id=payload.run_id,
+        run_id=run_id_for_output,
         client_id=client_id,
         agency_id=payload.agency_id,
         business_name=business_name,

@@ -80,11 +80,16 @@ export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShell
           const ws = await getStage3Workspace(allList[0].campaign_id);
           if (!cancelled) setWorkspace(ws);
         } else {
-          // Automatically analyze & create the workspace profile from Stage 1 run
+          // Automatically analyze & create the workspace profile using both run_id and inline run data
           const ws = await analyzeBusinessProfile({
             run_id: run.metadata.run_id,
             business_name: run.business_name,
+            business_description:
+              run.strategy_summary.rationale ||
+              `${run.business_name} in ${run.localization.city_region}`,
+            products_services: run.clusters.map((c) => c.cluster_name).slice(0, 6),
             target_country: run.localization.country_code,
+            target_keywords: run.keywords.filter((k) => k.is_selected).slice(0, 12).map((k) => k.keyword_text),
           });
           if (!cancelled) {
             setWorkspace(ws);
@@ -115,7 +120,12 @@ export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShell
       const ws = await analyzeBusinessProfile({
         run_id: run.metadata.run_id,
         business_name: run.business_name,
+        business_description:
+          run.strategy_summary.rationale ||
+          `${run.business_name} in ${run.localization.city_region}`,
+        products_services: run.clusters.map((c) => c.cluster_name).slice(0, 6),
         target_country: run.localization.country_code,
+        target_keywords: run.keywords.filter((k) => k.is_selected).slice(0, 12).map((k) => k.keyword_text),
       });
       setWorkspace(ws);
       setCampaigns((prev) => [ws.campaign, ...prev.filter((c) => c.campaign_id !== ws.campaign.campaign_id)]);

@@ -8,7 +8,11 @@ import {
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
-import { fetchDecisionReport, getDecisionReportExportUrl } from "../api";
+import {
+  computeInlineDecisionReport,
+  fetchDecisionReport,
+  getDecisionReportExportUrl,
+} from "../api";
 import type { DecisionReportData, KeywordSearchOutput } from "../types";
 
 interface DecisionReportTabProps {
@@ -36,8 +40,16 @@ export function DecisionReportTab({ run, onUnauthorized }: DecisionReportTabProp
           onUnauthorized();
           return;
         }
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load decision report");
+        try {
+          const fallback = await computeInlineDecisionReport(run);
+          if (!cancelled) {
+            setReport(fallback);
+          }
+          return;
+        } catch {
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : "Failed to load decision report");
+          }
         }
       } finally {
         if (!cancelled) {

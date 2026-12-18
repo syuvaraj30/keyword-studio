@@ -642,6 +642,12 @@ async def get_run_decision_report(
     return build_decision_report(run)
 
 
+@app.post("/api/v1/research/decision-report")
+async def compute_inline_decision_report(run: KeywordSearchOutput):
+    """Stateless fallback computing an Organic vs Paid report from an active client session."""
+    return build_decision_report(run)
+
+
 @app.get("/api/v1/research/runs/{run_id}/export-report")
 async def export_run_decision_report(
     run_id: UUID,

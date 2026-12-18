@@ -151,6 +151,13 @@ export function fetchDecisionReport(runId: string): Promise<DecisionReportData> 
   return apiJson<DecisionReportData>(`/api/v1/research/runs/${runId}/decision-report`);
 }
 
+export function computeInlineDecisionReport(run: KeywordSearchOutput): Promise<DecisionReportData> {
+  return apiJson<DecisionReportData>("/api/v1/research/decision-report", {
+    method: "POST",
+    body: JSON.stringify(run),
+  });
+}
+
 export function getDecisionReportExportUrl(runId: string, format: "csv" | "html"): string {
   const accessKey = getStoredAccessKey();
   const base = `/api/v1/research/runs/${runId}/export-report?format=${format}`;
