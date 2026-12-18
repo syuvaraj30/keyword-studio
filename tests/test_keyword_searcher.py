@@ -1147,6 +1147,43 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
             finally:
                 app.dependency_overrides.clear()
 
+    async def test_gemini_website_generator_calls_create_with_fallback_cleanly(self) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+        from app.models import GeneratedPageDraft, GeneratedPagesResponse, WebsitePageType
+        from app.website_builder.generator import GeminiWebsiteGenerator
+
+        gen = GeminiWebsiteGenerator(api_key="test-key", primary_model="gemini-4-hydrogen")
+        fake_resp = GeneratedPagesResponse(
+            pages=[
+                GeneratedPageDraft(
+                    page_type=WebsitePageType.HOME,
+                    service_name=None,
+                    title="Lorem Designs | Interior Studio Coimbatore",
+                    meta_description="Interior design studio in Coimbatore serving homes and offices.",
+                    slug="index",
+                    primary_keyword="interior designers in coimbatore",
+                    html_content="<section class='hero-intro'><h2>Interior Design Studio</h2><p>Home and office spaces.</p></section>",
+                )
+            ]
+        )
+        mock_interaction = MagicMock()
+        mock_interaction.output_text = fake_resp.model_dump_json()
+        gen._client.client.aio.interactions.create = AsyncMock(return_value=mock_interaction)
+
+        out = await gen.generate_core_pages(
+            business_name="Lorem Designs",
+            business_description="Interior design studio in Coimbatore.",
+            services=["Modular Kitchen Design"],
+            location_city_region="Coimbatore, Tamil Nadu",
+            target_keywords_by_service={"Modular Kitchen Design": []},
+            target_audience="Homeowners",
+            client_phone="+91-98400-12345",
+            language_code="en-US",
+        )
+        self.assertEqual(len(out.pages), 1)
+        self.assertEqual(gen.last_used_model, "gemini-4-hydrogen")
+        gen._client.client.aio.interactions.create.assert_awaited_once()
+
 
 if __name__ == "__main__":
     unittest.main()

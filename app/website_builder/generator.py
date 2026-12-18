@@ -201,13 +201,12 @@ class GeminiWebsiteGenerator:
         schema = GeneratedPagesResponse.model_json_schema()
         interaction = await self._client._create_with_fallback(
             primary_model=self.primary_model,
+            input_text=user_prompt,
             system_instruction=system_prompt,
-            prompt_input=user_prompt,
+            temperature=0.2,
             schema=schema,
-            max_output_tokens=16384,
-            timeout_ms=60000,
         )
-        used_model = getattr(interaction, "_used_model", None) or self.primary_model
-        self.last_used_model = str(used_model)
-        raw_text = self._client._extract_text(interaction)
-        return GeneratedPagesResponse.model_validate_json(raw_text)
+        self.last_used_model = self._client.last_used_model or self.primary_model
+        if not interaction.output_text:
+            raise RuntimeError("Gemini returned empty output during website generation.")
+        return GeneratedPagesResponse.model_validate_json(interaction.output_text)
