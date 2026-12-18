@@ -102,6 +102,9 @@ class DatabaseStore:
                 )
                 """
             )
+            from app.seo_outreach.store import ensure_stage3_tables
+
+            await ensure_stage3_tables(db)
             await db.commit()
 
     @staticmethod

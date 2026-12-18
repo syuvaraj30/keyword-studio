@@ -1372,6 +1372,228 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                 finally:
                     app.dependency_overrides.clear()
 
+    async def test_satvi_enterprises_stage3_full_15_step_workflow(self) -> None:
+        from pathlib import Path
+        import httpx
+        from fastapi.testclient import TestClient
+        from app.main import app, get_settings
+        from app.seo_outreach.router import (
+            get_stage3_engine,
+            get_stage3_http,
+            get_stage3_settings,
+        )
+        from app.storage.db import DatabaseStore
+
+        # Stateful mock HTTP server: first check finds dofollow link, second check sees anchor change / nofollow
+        call_counter = {"checks": 0}
+
+        def satvi_mock_handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if "fashion-journal.example/saree-article" in url_str:
+                call_counter["checks"] += 1
+                if call_counter["checks"] == 1:
+                    return httpx.Response(
+                        200,
+                        text=(
+                            "<html><head><title>Saree Guide</title>"
+                            "<link rel='canonical' href='https://fashion-journal.example/saree-article'/></head>"
+                            "<body><article><a href='https://satvienterprises.example/sarees'>Satvi Enterprises saree collection</a></article></body></html>"
+                        ),
+                    )
+                return httpx.Response(
+                    200,
+                    text=(
+                        "<html><head><title>Saree Guide</title>"
+                        "<link rel='canonical' href='https://fashion-journal.example/saree-article'/></head>"
+                        "<body><article><a href='https://satvienterprises.example/sarees' rel='nofollow sponsored'>Explore saree range</a></article></body></html>"
+                    ),
+                )
+            if "blocked-forum.example" in url_str:
+                return httpx.Response(403, text="<div class='cf-turnstile'>Verify you are human</div>")
+            return httpx.Response(200, text="<html><title>Directory Partner</title></html>")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(satvi_mock_handler)) as mock_http:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                db = DatabaseStore(str(Path(tmpdir) / "satvi_stage3.db"))
+                await db.init()
+                test_settings = Settings(gemini_api_key="", app_access_key="demo-key")
+                headers = {"X-App-Access-Key": "demo-key"}
+
+                app.dependency_overrides[get_settings] = lambda: test_settings
+                app.dependency_overrides[get_stage3_settings] = lambda: test_settings
+                app.dependency_overrides[get_stage3_http] = lambda: mock_http
+                app.dependency_overrides[get_stage3_engine] = lambda: None
+                try:
+                    with TestClient(app) as client:
+                        app.state.db_store = db
+
+                        # 1. Analyze Satvi Enterprises business profile
+                        ana = client.post(
+                            "/api/v1/stage3/business-analysis",
+                            headers=headers,
+                            json={
+                                "agency_id": "agency-1",
+                                "client_id": "client-satvi",
+                                "business_name": "Satvi Enterprises",
+                                "website_url": "https://satvienterprises.example",
+                                "business_category": "Ethnic wear and clothing",
+                                "business_description": "Satvi Enterprises offers Banarasi, Kanjivaram, and handloom sarees online across India.",
+                                "products_services": ["Silk Sarees", "Cotton Handloom Sarees"],
+                                "target_country": "IN",
+                                "target_keywords": ["Buy sarees online India", "handloom sarees"],
+                                "target_landing_pages": [
+                                    "https://satvienterprises.example/",
+                                    "https://satvienterprises.example/sarees",
+                                ],
+                                "competitors": ["https://www.nalli.com"],
+                            },
+                        )
+                        self.assertEqual(ana.status_code, 200, ana.text)
+                        cid = ana.json()["campaign"]["campaign_id"]
+
+                        # Prevent cross-client data access
+                        wrong_client = client.get(
+                            f"/api/v1/stage3/campaigns/{cid}/workspace?client_id=other-client",
+                            headers=headers,
+                        )
+                        self.assertEqual(wrong_client.status_code, 404)
+
+                        # 2. Discover backlink opportunities (including a real URL & blocked site)
+                        disc = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/discover",
+                            headers=headers,
+                            json={
+                                "categories": [
+                                    "Business directories",
+                                    "Guest posting websites",
+                                    "Infographic content",
+                                ],
+                                "custom_seed_urls": [
+                                    "https://fashion-journal.example",
+                                    "https://blocked-forum.example",
+                                ],
+                                "max_prospects": 6,
+                                "use_live_search": False,
+                            },
+                        )
+                        self.assertEqual(disc.status_code, 200, disc.text)
+                        disc_items = disc.json()
+                        self.assertEqual(len(disc_items), 6)
+                        prospect_ids = [p["prospect_id"] for p in disc_items[:3]]
+
+                        # 3. Generate AI-estimated 100-pt quality assessments
+                        ass = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/assess-quality",
+                            headers=headers,
+                            json={"prospect_ids": prospect_ids},
+                        )
+                        self.assertEqual(ass.status_code, 200, ass.text)
+                        for scored in ass.json():
+                            self.assertTrue(scored["assessment"]["is_demo_estimate"])
+                            self.assertEqual(scored["assessment"]["estimate_label"], "DEMO / AI-ESTIMATED")
+
+                        # 4. Competitor suggestions
+                        comp = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/competitors",
+                            headers=headers,
+                            json={"competitor_urls": ["https://www.kalkifashion.com"]},
+                        )
+                        self.assertEqual(comp.status_code, 200, comp.text)
+                        self.assertEqual(comp.json()[0]["data_origin"], "AI_SUGGESTED")
+
+                        # 5. Anchor text strategy (7 types)
+                        anc = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/anchors/generate",
+                            headers=headers,
+                            json={
+                                "target_landing_pages": ["https://satvienterprises.example/sarees"],
+                                "keywords": ["Buy sarees online India"],
+                            },
+                        )
+                        self.assertEqual(anc.status_code, 200, anc.text)
+                        anchor_types = {a["anchor_type"] for a in anc.json()}
+                        self.assertGreaterEqual(len(anchor_types), 6)
+
+                        # 6-10. Generate Guest article, Directory listing, Infographic concept + Outreach kits
+                        for fmt, pid in [
+                            ("Guest blog articles", prospect_ids[0]),
+                            ("Business directory listings", prospect_ids[1]),
+                            ("Infographic content", prospect_ids[2]),
+                        ]:
+                            c_resp = client.post(
+                                f"/api/v1/stage3/campaigns/{cid}/content/generate",
+                                headers=headers,
+                                json={
+                                    "prospect_ids": [pid],
+                                    "content_format": fmt,
+                                    "anchor_text": "Satvi Enterprises saree collection",
+                                    "destination_url": "https://satvienterprises.example/sarees",
+                                },
+                            )
+                            self.assertEqual(c_resp.status_code, 200, c_resp.text)
+                            self.assertEqual(c_resp.json()[0]["content_format"], fmt)
+
+                        # 11-13. Submit published URL & run real verification (plus blocked site check)
+                        ver = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/verify",
+                            headers=headers,
+                            json={
+                                "published_url": "https://fashion-journal.example/saree-article",
+                                "target_url": "https://satvienterprises.example/sarees",
+                                "prospect_id": prospect_ids[0],
+                                "website_name": "Fashion Journal",
+                            },
+                        )
+                        self.assertEqual(ver.status_code, 200, ver.text)
+                        ver_json = ver.json()
+                        self.assertEqual(ver_json["verification_status"], "Verified live")
+                        self.assertEqual(ver_json["link_type"], "Dofollow")
+                        self.assertEqual(ver_json["extracted_anchor_text"], "Satvi Enterprises saree collection")
+
+                        blk_ver = client.post(
+                            f"/api/v1/stage3/campaigns/{cid}/verify",
+                            headers=headers,
+                            json={
+                                "published_url": "https://blocked-forum.example/thread",
+                                "target_url": "https://satvienterprises.example/sarees",
+                            },
+                        )
+                        self.assertEqual(blk_ver.status_code, 200)
+                        self.assertEqual(blk_ver.json()["verification_status"], "Blocked")
+
+                        # 14. Monitoring recheck detects anchor & rel change and preserves immutable history
+                        recheck = client.post(
+                            f"/api/v1/stage3/backlinks/{ver_json['backlink_id']}/recheck",
+                            headers=headers,
+                        )
+                        self.assertEqual(recheck.status_code, 200, recheck.text)
+                        rec_json = recheck.json()
+                        self.assertTrue(rec_json["has_changed"])
+                        self.assertEqual(rec_json["link_type"], "Sponsored")
+                        self.assertIn("Anchor changed", rec_json["change_summary"])
+
+                        ws_final = client.get(
+                            f"/api/v1/stage3/campaigns/{cid}/workspace",
+                            headers=headers,
+                        ).json()
+                        self.assertGreaterEqual(len(ws_final["monitoring_history"]), 3)
+                        self.assertGreaterEqual(len(ws_final["verification_logs"]), 3)
+
+                        # 15. Campaign reports & demo Satvi seeding endpoint
+                        rep_csv = client.get(f"/api/v1/stage3/campaigns/{cid}/export?kind=report_csv", headers=headers)
+                        self.assertEqual(rep_csv.status_code, 200)
+                        self.assertIn("Satvi Enterprises", rep_csv.text)
+
+                        rep_html = client.get(f"/api/v1/stage3/campaigns/{cid}/export?kind=report_html", headers=headers)
+                        self.assertEqual(rep_html.status_code, 200)
+                        self.assertIn("DEMO / AI-ESTIMATED", rep_html.text)
+
+                        demo_satvi = client.post("/api/v1/stage3/campaigns/demo-satvi", headers=headers)
+                        self.assertEqual(demo_satvi.status_code, 200, demo_satvi.text)
+                        self.assertTrue(demo_satvi.json()["campaign"]["is_demo"])
+                finally:
+                    app.dependency_overrides.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

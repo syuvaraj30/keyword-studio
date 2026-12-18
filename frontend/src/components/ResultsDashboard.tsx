@@ -22,7 +22,7 @@ import { KeywordDrawer } from "./KeywordDrawer";
 import { SerpInsightsTab } from "./SerpInsightsTab";
 import { WebsiteBuilderTab } from "./WebsiteBuilderTab";
 import { DecisionReportTab } from "./DecisionReportTab";
-import { SeoBacklinksTab } from "./SeoBacklinksTab";
+import { BacklinkEngineShell } from "./stage3/BacklinkEngineShell";
 
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
@@ -307,12 +307,12 @@ export function ResultsDashboard({
               : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
           }`}
         >
-          <span>SEO Backlinks Hub (Stage 3)</span>
+          <span>AI Backlink Intelligence &amp; Acquisition Engine</span>
         </button>
       </div>
 
       {activeTab === "backlinks" ? (
-        <SeoBacklinksTab run={run} onUnauthorized={onUnauthorized} />
+        <BacklinkEngineShell run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "website" ? (
         <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "report" ? (

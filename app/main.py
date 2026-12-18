@@ -56,6 +56,7 @@ from app.providers.serp import (
     SerpInsightsProvider,
 )
 from app.decision_report import build_decision_report
+from app.seo_outreach.router import stage3_router
 from app.seo_outreach.service import (
     GeminiOutreachGenerator,
     OutreachKitGenerator,
@@ -132,6 +133,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(stage3_router)
 
 
 class AccessVerifyRequest(BaseModel):
