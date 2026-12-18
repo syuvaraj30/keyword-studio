@@ -15,6 +15,7 @@ from app.models import (
     WebsiteBusinessModel,
     WebsitePageType,
 )
+from app.website_builder.marketing_pagewell_skill import audit_page_seo_cro_claims
 from app.website_builder.taste_skill import check_copy_quality
 
 BLOCKED_TAGS = {
@@ -582,4 +583,5 @@ def validate_and_normalize_pages(
             )
         )
 
+    warnings.extend(audit_page_seo_cro_claims(validated))
     return validated, warnings

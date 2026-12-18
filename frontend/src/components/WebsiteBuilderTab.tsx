@@ -258,7 +258,9 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
               <strong className="font-semibold text-slate-800">
                 {eligibleKeywords.length} selected keywords
               </strong>{" "}
-              with trade-matched `taste-skill` design, sample visuals, and interactive widgets.
+              with trade-matched <code>taste-skill</code> visual design,{" "}
+              <code>marketingskills</code> CRO &amp; copywriting, and{" "}
+              <code>pagewell</code> SEO/GEO &amp; <code>llms.txt</code> standards.
             </p>
           </div>
           {savedWebsites.length > 0 && (
@@ -588,6 +590,14 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
                 className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-50"
               >
                 Privacy Policy <ExternalLink className="h-3 w-3" />
+              </a>
+              <a
+                href={`${activeWebsite.base_url}llms.txt`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-50"
+              >
+                llms.txt <ExternalLink className="h-3 w-3" />
               </a>
               <a
                 href={getWebsiteZipUrl(activeWebsite.website_id)}

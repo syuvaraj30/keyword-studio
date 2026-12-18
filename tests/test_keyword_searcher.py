@@ -1144,8 +1144,70 @@ class TestKeywordSearcher(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(client.get(f"/sites/{site_id}/shipping-policy").status_code, 200)
                     self.assertEqual(client.get(f"/sites/{site_id}/return-policy").status_code, 200)
                     self.assertEqual(client.get(f"/sites/{site_id}/terms-conditions").status_code, 200)
+                    llms_resp = client.get(f"/sites/{site_id}/llms.txt")
+                    self.assertEqual(llms_resp.status_code, 200)
+                    self.assertIn("Kovai Woodcraft Store", llms_resp.text)
+                    shop_cat_resp = client.get(f"/sites/{site_id}/shop/teak-dining-tables")
+                    self.assertIn("BreadcrumbList", shop_cat_resp.text)
+                    self.assertIn("Explore Related Pages", shop_cat_resp.text)
             finally:
                 app.dependency_overrides.clear()
+
+    def test_marketingskills_and_pagewell_integration(self) -> None:
+        import io
+        import zipfile
+        from app.models import ValidatedWebsitePage, WebsiteBuildOutput, WebsitePageType
+        from app.website_builder.generator import build_core_pages_prompt
+        from app.website_builder.marketing_pagewell_skill import audit_page_seo_cro_claims
+        from app.website_builder.renderer import export_website_zip
+
+        _, user_prompt = build_core_pages_prompt(
+            business_name="Lorem Designs",
+            business_description="Interior studio in Coimbatore.",
+            services=["Modular Kitchen Design"],
+            location_city_region="Coimbatore, Tamil Nadu",
+            target_keywords_by_service={"Modular Kitchen Design": []},
+            target_audience="Homeowners",
+            client_phone="+91-98400-12345",
+            language_code="en-US",
+        )
+        self.assertIn("marketingskills + pagewell", user_prompt)
+        self.assertIn("Three-Question Gate", user_prompt)
+        self.assertIn("Claim-Check Guardrail", user_prompt)
+
+        bad_page = ValidatedWebsitePage(
+            page_type=WebsitePageType.HOME,
+            title="Home",
+            meta_description="Test description",
+            slug="index",
+            url_path="/sites/1/",
+            primary_keyword="test",
+            html_content="<section><p>We are the #1 studio with guaranteed results.</p></section>",
+            full_html="",
+        )
+        audit_notes = audit_page_seo_cro_claims([bad_page])
+        self.assertTrue(any("generic page title" in n for n in audit_notes))
+        self.assertTrue(any("unsupported '#1'" in n for n in audit_notes))
+        self.assertTrue(any("'guaranteed'" in n for n in audit_notes))
+
+        site = WebsiteBuildOutput(
+            business_name="Lorem Designs",
+            location_city_region="Coimbatore",
+            client_phone="+91-98400-12345",
+            language_code="en-US",
+            base_url="/sites/test/",
+            home_url="/sites/test/",
+            contact_url="/sites/test/contact",
+            privacy_policy_url="/sites/test/privacy-policy",
+            pages=[bad_page],
+        )
+        zip_bytes = export_website_zip(site)
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            names = set(zf.namelist())
+            self.assertIn("llms.txt", names)
+            self.assertIn("sitemap.xml", names)
+            self.assertIn("robots.txt", names)
+            self.assertIn("Lorem Designs", zf.read("llms.txt").decode("utf-8"))
 
     async def test_gemini_website_generator_calls_create_with_fallback_cleanly(self) -> None:
         from unittest.mock import AsyncMock, MagicMock

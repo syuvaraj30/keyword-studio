@@ -13,6 +13,9 @@ from app.models import (
     GeneratedPagesResponse,
     WebsiteBusinessModel,
 )
+from app.website_builder.marketing_pagewell_skill import (
+    build_marketing_pagewell_prompt_section,
+)
 from app.website_builder.taste_skill import (
     build_taste_prompt_section,
     select_design_tokens,
@@ -68,6 +71,11 @@ def build_core_pages_prompt(
         services=services,
     )
     taste_section = build_taste_prompt_section(theme)
+    marketing_pagewell_section = build_marketing_pagewell_prompt_section(
+        business_name=business_name,
+        location_city_region=location_city_region,
+        business_model=business_model,
+    )
 
     system_prompt = (
         "You are an editorial web architect and plain-spoken conversion copywriter building a "
@@ -141,6 +149,8 @@ target_keywords_by_service_json:
 {target_keywords_by_service_json}
 
 {taste_section}
+
+{marketing_pagewell_section}
 
 {model_pages_spec}
 

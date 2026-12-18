@@ -62,6 +62,7 @@ from app.storage.export import (
     export_serp_json,
 )
 from app.website_builder.generator import GeminiWebsiteGenerator, WebsitePageGenerator
+from app.website_builder.marketing_pagewell_skill import build_llms_txt
 from app.website_builder.pipeline import build_website
 from app.website_builder.renderer import (
     build_robots_txt,
@@ -831,6 +832,22 @@ async def serve_published_robots(
     return Response(
         content=build_robots_txt(f"{origin}/sites/{website_id}/sitemap.xml"),
         media_type="text/plain",
+    )
+
+
+@app.get("/sites/{website_id}/llms.txt", include_in_schema=False)
+async def serve_published_llms_txt(
+    website_id: UUID,
+    request: Request,
+    db_store: DatabaseStore = Depends(get_db_store),
+) -> Response:
+    website = await db_store.get_website(str(website_id))
+    if website is None:
+        raise HTTPException(status_code=404, detail="Website not found.")
+    origin = str(request.base_url).rstrip("/")
+    return Response(
+        content=build_llms_txt(website, base_origin=origin),
+        media_type="text/plain; charset=utf-8",
     )
 
 

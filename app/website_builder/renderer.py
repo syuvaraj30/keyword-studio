@@ -20,6 +20,7 @@ from app.models import (
     WebsitePageType,
     WebsiteWidgetsConfig,
 )
+from app.website_builder.marketing_pagewell_skill import build_llms_txt
 from app.website_builder.media import build_theme_svg_data_uri
 from app.website_builder.taste_skill import (
     build_clean_map_search_url,
@@ -575,6 +576,60 @@ def render_full_page_html(
         contact_href=_href(contact_page),
     )
 
+    # Pagewell BreadcrumbList Microdata on inner pages + Related Pages strip (zero orphan pages)
+    breadcrumb_html = ""
+    if page.page_type != WebsitePageType.HOME:
+        crumbs = [
+            f'<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'
+            f'<a itemprop="item" href="{html.escape(_href(home_page))}"><span itemprop="name">Home</span></a>'
+            f'<meta itemprop="position" content="1" /></span>'
+        ]
+        pos = 2
+        if page.page_type == WebsitePageType.SERVICE and services_hub is not None:
+            crumbs.append(
+                f'<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'
+                f'<a itemprop="item" href="{html.escape(_href(services_hub))}"><span itemprop="name">Services</span></a>'
+                f'<meta itemprop="position" content="{pos}" /></span>'
+            )
+            pos += 1
+        elif page.page_type == WebsitePageType.PRODUCT_CATEGORY and shop_page is not None:
+            crumbs.append(
+                f'<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'
+                f'<a itemprop="item" href="{html.escape(_href(shop_page))}"><span itemprop="name">Shop</span></a>'
+                f'<meta itemprop="position" content="{pos}" /></span>'
+            )
+            pos += 1
+        current_crumb_label = html.escape(
+            page.service_name or page.page_type.value.replace("_", " ").title()
+        )
+        crumbs.append(
+            f'<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'
+            f'<span itemprop="name">{current_crumb_label}</span>'
+            f'<meta itemprop="position" content="{pos}" /></span>'
+        )
+        breadcrumb_html = (
+            f'<nav class="breadcrumbs" aria-label="Breadcrumb" itemscope itemtype="https://schema.org/BreadcrumbList">'
+            f'<div class="container">{" / ".join(crumbs)}</div></nav>'
+        )
+
+    related_candidates = [
+        p
+        for p in all_pages
+        if p.page_id != page.page_id
+        and p.page_type not in (WebsitePageType.PRIVACY_POLICY, WebsitePageType.TERMS_CONDITIONS)
+    ][:5]
+    related_strip_html = (
+        '<section class="related-strip"><div class="container related-inner">'
+        '<span class="related-label">Explore Related Pages:</span>'
+        + "".join(
+            f'<a href="{html.escape(_href(rp))}">{html.escape(rp.service_name or rp.page_type.value.replace("_", " ").title())}</a>'
+            for rp in related_candidates
+        )
+        + "</div></section>"
+        if related_candidates
+        else ""
+    )
+
     return f"""<!doctype html>
 <html lang="{esc_lang}">
 <head>
@@ -1005,6 +1060,37 @@ def render_full_page_html(
       color: var(--ink);
       background: var(--surface);
     }}
+    .breadcrumbs {{
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 0.6rem 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }}
+    .breadcrumbs a {{ color: var(--muted); font-weight: 500; }}
+    .breadcrumbs a:hover {{ color: var(--ink); }}
+    .related-strip {{
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      padding: 1.15rem 0;
+    }}
+    .related-inner {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem 1.15rem;
+      font-size: 0.85rem;
+    }}
+    .related-label {{ font-weight: 600; color: var(--ink); }}
+    .related-inner a {{
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      color: var(--ink);
+      font-size: 0.8rem;
+    }}
+    .related-inner a:hover {{ border-color: var(--accent); text-decoration: none; }}
   </style>
 </head>
 <body>
@@ -1026,6 +1112,7 @@ def render_full_page_html(
   </header>
 
   {hero_html}
+  {breadcrumb_html}
 
   <main class="band">
     <div class="container page-body">
@@ -1035,6 +1122,7 @@ def render_full_page_html(
 
   {ecommerce_band}
   {services_band}
+  {related_strip_html}
   {cta_band}
 
   <footer class="site-footer" itemscope itemtype="https://schema.org/LocalBusiness">
@@ -1098,4 +1186,5 @@ def export_website_zip(website: WebsiteBuildOutput) -> bytes:
             zf.writestr(arcname, rel_html.encode("utf-8"))
         zf.writestr("sitemap.xml", build_sitemap_xml(website).encode("utf-8"))
         zf.writestr("robots.txt", build_robots_txt().encode("utf-8"))
+        zf.writestr("llms.txt", build_llms_txt(website).encode("utf-8"))
     return buf.getvalue()
