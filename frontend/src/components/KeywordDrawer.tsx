@@ -1,6 +1,12 @@
-import { X, ShieldCheck, AlertTriangle } from "lucide-react";
+import { X, Sparkles } from "lucide-react";
 import type { KeywordOutputItem, RecommendedChannel, SearchIntent } from "../types";
-import { Sparkline } from "./Sparkline";
+
+const FOCUS_LABELS: Record<RecommendedChannel, string> = {
+  SEO_SERVICE_PAGE: "Service / Landing Page",
+  SEO_BLOG: "SEO Blog / Guide",
+  GOOGLE_ADS: "High-Intent Landing",
+  BOTH: "Core Pillar + Conversion",
+};
 
 interface KeywordDrawerProps {
   keyword: KeywordOutputItem;
@@ -32,69 +38,32 @@ export function KeywordDrawer({ keyword, onClose, onUpdate }: KeywordDrawerProps
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
           {/* Provenance */}
-          <div
-            className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
-              keyword.metrics_verified
-                ? "bg-emerald-50 text-emerald-800"
-                : "bg-amber-50 text-amber-900"
-            }`}
-          >
-            {keyword.metrics_verified ? (
-              <>
-                <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>Verified metrics from {keyword.metrics_provider}</span>
-              </>
-            ) : (
-              <>
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span>AI-generated candidate (no verified search metrics attached)</span>
-              </>
-            )}
+          <div className="flex items-center gap-2 rounded-xl bg-indigo-50 px-3.5 py-2.5 text-xs font-medium text-indigo-800">
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>AI-discovered &amp; scored keyword candidate</span>
           </div>
 
-          {/* Metrics Grid */}
+          {/* AI Summary Grid */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-slate-200 p-3">
-              <div className="text-xs text-slate-500">Monthly Searches</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
-                {keyword.avg_monthly_searches !== null
-                  ? keyword.avg_monthly_searches.toLocaleString()
-                  : "Unverified"}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3">
-              <div className="text-xs text-slate-500">CPC (Avg)</div>
-              <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
-                {keyword.cpc_avg !== null ? `$${keyword.cpc_avg.toFixed(2)}` : "Unverified"}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3">
-              <div className="text-xs text-slate-500">Competition</div>
-              <div className="mt-0.5 text-base font-semibold text-slate-900">
-                {keyword.competition_level !== "UNSPECIFIED"
-                  ? `${keyword.competition_level}${
-                      keyword.competition_index !== null ? ` (${keyword.competition_index})` : ""
-                    }`
-                  : "Unverified"}
-              </div>
-            </div>
             <div className="rounded-xl border border-slate-200 p-3">
               <div className="text-xs text-slate-500">AI Priority Score</div>
               <div className="mt-0.5 text-lg font-bold tabular-nums text-indigo-600">
                 {keyword.priority_score}/100
               </div>
             </div>
-          </div>
-
-          {/* Trend */}
-          {keyword.monthly_searches.length > 1 && (
-            <div className="rounded-xl border border-slate-200 p-3.5">
-              <div className="mb-2 text-xs font-semibold text-slate-600">
-                12-Month Search Volume Trend
+            <div className="rounded-xl border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Search Intent</div>
+              <div className="mt-0.5 text-base font-semibold capitalize text-slate-900">
+                {keyword.search_intent}
               </div>
-              <Sparkline points={keyword.monthly_searches} width={340} height={56} />
             </div>
-          )}
+            <div className="col-span-2 rounded-xl border border-slate-200 p-3">
+              <div className="text-xs text-slate-500">Recommended Focus</div>
+              <div className="mt-0.5 text-sm font-semibold text-slate-900">
+                {FOCUS_LABELS[keyword.recommended_channel]}
+              </div>
+            </div>
+          </div>
 
           {/* AI Rationale */}
           {keyword.rationale && (
@@ -129,7 +98,7 @@ export function KeywordDrawer({ keyword, onClose, onUpdate }: KeywordDrawerProps
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                Recommended Channel
+                Recommended Focus
               </label>
               <select
                 value={keyword.recommended_channel}
@@ -138,10 +107,10 @@ export function KeywordDrawer({ keyword, onClose, onUpdate }: KeywordDrawerProps
                 }
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="SEO_SERVICE_PAGE">SEO Service Page</option>
-                <option value="SEO_BLOG">SEO Blog</option>
-                <option value="GOOGLE_ADS">Paid Search</option>
-                <option value="BOTH">SEO + Paid</option>
+                <option value="SEO_SERVICE_PAGE">Service / Landing Page</option>
+                <option value="SEO_BLOG">SEO Blog / Guide</option>
+                <option value="GOOGLE_ADS">High-Intent Landing</option>
+                <option value="BOTH">Core Pillar + Conversion</option>
               </select>
             </div>
 

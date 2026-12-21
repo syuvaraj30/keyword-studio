@@ -40,7 +40,6 @@ export function ResearchForm({
   const [targetAudience, setTargetAudience] = useState("Prospective customers searching online");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [topN, setTopN] = useState(80);
-  const [providerOverride, setProviderOverride] = useState<string>("auto");
 
   const handleLoadExample = () => {
     setBusinessName(EXAMPLE_PRESET.business_name);
@@ -72,13 +71,11 @@ export function ResearchForm({
         target_audience: targetAudience.trim() || "Prospective customers searching online",
         language_code: languageCode.trim() || "en-US",
         existing_website_url: websiteUrl.trim() ? websiteUrl.trim() : null,
-        metrics_provider_override: providerOverride === "auto" ? null : providerOverride,
+        metrics_provider_override: "none",
       },
       topN
     );
   };
-
-  const verifiedAvailable = providersStatus?.metrics.verified_metrics_available ?? false;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -88,8 +85,8 @@ export function ResearchForm({
             Automated Keyword Research
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Describe your business below. Gemini automatically generates, expands, classifies intent,
-            and clusters keywords—paired with verified search metrics when a provider is configured.
+            Describe your business below. Gemini AI automatically discovers, expands, classifies
+            search intent, scores priority, and clusters keywords into an actionable strategy.
           </p>
         </div>
         <button
@@ -100,16 +97,6 @@ export function ResearchForm({
           Fill Example Business
         </button>
       </div>
-
-      {!verifiedAvailable && (
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-900">
-          <strong className="font-semibold">AI Discovery Mode Active:</strong> No external metrics
-          provider (DataForSEO or Keywords Everywhere) is configured in{" "}
-          <code className="rounded bg-amber-100 px-1 py-0.5 text-xs">.env</code>. Keywords,
-          intent, clusters, and priority scores will be generated automatically, while search
-          volume, CPC, and competition will remain empty (never fabricated).
-        </div>
-      )}
 
       {errorMessage && (
         <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -122,7 +109,11 @@ export function ResearchForm({
           <div className="mb-2 flex items-center justify-between text-sm font-medium text-indigo-950">
             <span className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-indigo-600" />
-              {activeJob.message || "Running pipeline..."}
+              {activeJob.stage === "metrics"
+                ? "Deduplicating & preparing keyword candidates..."
+                : activeJob.stage === "validation"
+                ? "Validating keywords & AI strategy..."
+                : activeJob.message || "Running AI pipeline..."}
             </span>
             <span className="tabular-nums text-indigo-700">{activeJob.progress}%</span>
           </div>
@@ -133,16 +124,22 @@ export function ResearchForm({
             />
           </div>
           <div className="mt-2 flex flex-wrap gap-2 text-xs text-indigo-700">
-            {["seeding", "expansion", "metrics", "clustering", "validation"].map((st) => (
+            {[
+              { id: "seeding", label: "Seeding" },
+              { id: "expansion", label: "Expansion" },
+              { id: "metrics", label: "Filtering" },
+              { id: "clustering", label: "Clustering" },
+              { id: "validation", label: "Validation" },
+            ].map((st) => (
               <span
-                key={st}
-                className={`rounded-full px-2 py-0.5 capitalize ${
-                  activeJob.stage === st
+                key={st.id}
+                className={`rounded-full px-2 py-0.5 ${
+                  activeJob.stage === st.id
                     ? "bg-indigo-600 font-semibold text-white"
                     : "bg-indigo-100 text-indigo-700"
                 }`}
               >
-                {st}
+                {st.label}
               </span>
             ))}
           </div>
@@ -282,7 +279,7 @@ export function ResearchForm({
           />
         </div>
 
-        <div className="grid gap-5 border-t border-slate-100 pt-5 sm:grid-cols-2">
+        <div className="border-t border-slate-100 pt-5">
           <div>
             <label className="mb-1.5 flex items-center justify-between text-sm font-medium text-slate-700">
               <span className="flex items-center gap-1.5">
@@ -301,28 +298,6 @@ export function ResearchForm({
               className="w-full accent-indigo-600"
             />
           </div>
-
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
-              Metrics Data Source
-            </label>
-            <select
-              value={providerOverride}
-              onChange={(e) => setProviderOverride(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            >
-              <option value="auto">
-                Auto ({providersStatus?.metrics.active_provider || "none"})
-              </option>
-              {providersStatus?.metrics.available_providers.dataforseo && (
-                <option value="dataforseo">DataForSEO (Verified)</option>
-              )}
-              {providersStatus?.metrics.available_providers.keywords_everywhere && (
-                <option value="keywords_everywhere">Keywords Everywhere (Verified)</option>
-              )}
-              <option value="none">Gemini Discovery Only (Unverified Metrics)</option>
-            </select>
-          </div>
         </div>
 
         <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
@@ -330,7 +305,12 @@ export function ResearchForm({
             {activeJob && (activeJob.status === "queued" || activeJob.status === "running") && (
               <span className="inline-flex items-center gap-2 font-medium text-indigo-700">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-600" />
-                {activeJob.message || "Running..."} ({activeJob.progress}%)
+                {activeJob.stage === "metrics"
+                  ? "Deduplicating & preparing keyword candidates..."
+                  : activeJob.stage === "validation"
+                  ? "Validating keywords & AI strategy..."
+                  : activeJob.message || "Running AI pipeline..."}{" "}
+                ({activeJob.progress}%)
               </span>
             )}
             {errorMessage && (

@@ -271,7 +271,7 @@ export function SerpInsightsTab({
                   <p className="mt-1 text-amber-900">
                     {serpConfigured
                       ? "Enter a query below or click any seed chip to pull real Google 'People also ask' and 'People also search for' results."
-                      : "To pull real 'People also ask' and 'People also search for' results from Google, add SERPER_API_KEY, SERPAPI_API_KEY, or DATAFORSEO_LOGIN/PASSWORD to your environment variables."}
+                      : "To pull real 'People also ask' and 'People also search for' results from Google, add SERPER_API_KEY or SERPAPI_API_KEY to your environment variables."}
                   </p>
                 </div>
               </div>

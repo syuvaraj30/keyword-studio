@@ -58,9 +58,9 @@ export function BacklinkOverviewPanel({
         <div className="flex items-start gap-2">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div>
-            <strong>{campaign.is_demo ? "DEMO CLIENT MODE ACTIVE" : "DEMO / AI-ESTIMATED SCORING"}:</strong>{" "}
+            <strong>{campaign.is_demo ? "DEMO CLIENT MODE ACTIVE" : "AI-ESTIMATED SCORING"}:</strong>{" "}
             Quality scores, opportunity scores, and AI-suggested prospects are illustrative estimates
-            using Gemini AI (no paid Ahrefs/Semrush/DataForSEO calls). Verified backlinks reflect real HTTP &amp; HTML checks.
+            using Gemini AI. Verified backlinks reflect real HTTP &amp; HTML checks.
           </div>
         </div>
         <div className="flex shrink-0 gap-2">

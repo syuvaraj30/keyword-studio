@@ -374,7 +374,7 @@ export function App() {
             </div>
             <div>
               <div className="text-sm font-bold tracking-tight">Keyword Studio</div>
-              <div className="text-[11px] text-slate-400">Gemini + Verified Metrics</div>
+              <div className="text-[11px] text-slate-400">Powered by Gemini AI</div>
             </div>
           </div>
           <button
@@ -421,18 +421,8 @@ export function App() {
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Metrics API</span>
-              <span
-                className={`font-medium ${
-                  providersStatus?.metrics.verified_metrics_available
-                    ? "text-emerald-400"
-                    : "text-amber-400"
-                }`}
-              >
-                {providersStatus?.metrics.verified_metrics_available
-                  ? providersStatus.metrics.active_provider
-                  : "Unverified mode"}
-              </span>
+              <span>Research Mode</span>
+              <span className="font-medium text-indigo-400">Gemini AI Only</span>
             </div>
             <div className="flex items-center justify-between">
               <span>Google SERP</span>
@@ -481,8 +471,7 @@ export function App() {
                   >
                     <div className="truncate font-medium">{item.business_name}</div>
                     <div className="mt-0.5 truncate text-[11px] text-slate-400">
-                      {item.keyword_count} kw • {item.country_code} •{" "}
-                      {item.metrics_verified ? item.metrics_provider : "AI only"}
+                      {item.keyword_count} kw • {item.country_code} • AI Strategy
                     </div>
                   </button>
                   <button
