@@ -57,6 +57,8 @@ from app.providers.serp import (
 )
 from app.ads.monitoring import ads_monitoring_loop
 from app.ads.router import ads_router
+from app.marketing.router import marketing_router
+from app.marketing.store import MarketingStore
 from app.decision_report import build_decision_report
 from app.seo_audit.router import seo_audit_router
 from app.seo_outreach.router import stage3_router
@@ -108,6 +110,7 @@ async def lifespan(app: FastAPI):
         cache_ttl_hours=settings.cache_ttl_hours,
     )
     await db_store.init()
+    await MarketingStore(db_store.db_path).init()
     app.state.http_client = http_client
     app.state.db_store = db_store
     app.state.jobs = {}
@@ -141,6 +144,7 @@ app.add_middleware(
 app.include_router(stage3_router)
 app.include_router(seo_audit_router)
 app.include_router(ads_router)
+app.include_router(marketing_router)
 
 
 class AccessVerifyRequest(BaseModel):

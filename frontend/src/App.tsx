@@ -14,6 +14,7 @@ import {
   Sparkles,
   Tags,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import {
@@ -54,6 +55,18 @@ import type {
   AdCampaignSummary,
   AdCampaignWorkspace,
 } from "./adsTypes";
+import { MarketingWorkspaceView } from "./components/marketing/MarketingWorkspaceView";
+import {
+  deleteMarketingWorkspace,
+  fetchMarketingSkills,
+  getMarketingWorkspace,
+  listMarketingWorkspaces,
+} from "./marketingApi";
+import type {
+  MarketingSkillInfo,
+  MarketingWorkspace,
+  MarketingWorkspaceSummary,
+} from "./marketingTypes";
 
 function createEmptyRun(serpInsights?: SerpInsightsSummary): KeywordSearchOutput {
   return {
@@ -112,13 +125,36 @@ export function App() {
   const [activeTab, setActiveTab] = useState<DashboardTab>("keywords");
   const [standaloneSerp, setStandaloneSerp] = useState<SerpInsightsSummary | undefined>(undefined);
 
-  // Separated Module Switcher: 1. Keyword Research | 2. Ads
-  const [activeModule, setActiveModule] = useState<"keyword_research" | "ads">("keyword_research");
+  // Separated Modules Switcher: 1. Keyword Research | 2. Marketing OS | 3. Ads
+  const [activeModule, setActiveModule] = useState<"keyword_research" | "marketing" | "ads">("keyword_research");
   const [adAccountsStatus, setAdAccountsStatus] = useState<AdAccountsStatusResponse | null>(null);
   const [adCampaigns, setAdCampaigns] = useState<AdCampaignSummary[]>([]);
   const [activeAdCampaign, setActiveAdCampaign] = useState<AdCampaignWorkspace | null>(null);
   const [adsShowNewForm, setAdsShowNewForm] = useState(false);
   const [isAdsBusy, setIsAdsBusy] = useState(false);
+
+  const [marketingSkills, setMarketingSkills] = useState<MarketingSkillInfo[]>([]);
+  const [marketingWorkspaces, setMarketingWorkspaces] = useState<MarketingWorkspaceSummary[]>([]);
+  const [activeMarketingWorkspace, setActiveMarketingWorkspace] = useState<MarketingWorkspace | null>(null);
+  const [marketingShowNewForm, setMarketingShowNewForm] = useState(true);
+  const [isMarketingBusy, setIsMarketingBusy] = useState(false);
+
+  const loadMarketingData = useCallback(async () => {
+    try {
+      const [skills, workspaces] = await Promise.all([
+        fetchMarketingSkills(),
+        listMarketingWorkspaces(),
+      ]);
+      setMarketingSkills(skills);
+      setMarketingWorkspaces(workspaces);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error("Failed loading Marketing OS data:", err);
+      }
+    }
+  }, []);
 
   const loadAdsData = useCallback(async () => {
     try {
@@ -146,6 +182,7 @@ export function App() {
       setProvidersStatus(status);
       setSavedRuns(runs);
       void loadAdsData();
+      void loadMarketingData();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         setAuthLocked(true);
@@ -153,7 +190,7 @@ export function App() {
         console.error("Failed loading initial studio state:", err);
       }
     }
-  }, [loadAdsData]);
+  }, [loadAdsData, loadMarketingData]);
 
   useEffect(() => {
     void (async () => {
@@ -300,6 +337,38 @@ export function App() {
         setAdsShowNewForm(true);
       }
       await loadAdsData();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleSelectMarketingWorkspace = async (workspaceId: string) => {
+    setSidebarOpen(false);
+    try {
+      const detail = await getMarketingWorkspace(workspaceId);
+      setActiveMarketingWorkspace(detail);
+      setMarketingShowNewForm(false);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleDeleteMarketingWorkspace = async (workspaceId: string) => {
+    try {
+      await deleteMarketingWorkspace(workspaceId);
+      if (activeMarketingWorkspace?.workspace_id === workspaceId) {
+        setActiveMarketingWorkspace(null);
+        setMarketingShowNewForm(true);
+      }
+      await loadMarketingData();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         setAuthLocked(true);
@@ -555,28 +624,46 @@ export function App() {
           </button>
         </div>
 
-        {/* Two Separate Modules Switcher: 1. Keyword Research | 2. Ads */}
-        <div className="border-b border-slate-800 px-4 py-3">
+        {/* Three Separate Modules Switcher: 1. Keyword Research | 2. Marketing OS | 3. Ads */}
+        <div className="border-b border-slate-800 px-3 py-3">
           <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Modules
           </div>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900 p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-900 p-1">
             <button
               type="button"
               onClick={() => {
                 setActiveModule("keyword_research");
                 setSidebarOpen(false);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold transition ${
                 activeModule === "keyword_research"
                   ? "bg-indigo-600 text-white shadow-xs"
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              <Search className="h-3.5 w-3.5" />
+              <Search className="h-3 w-3 shrink-0" />
               <span>Keywords</span>
               {isSubmitting && (
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" title="Research running" />
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" title="Research running" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("marketing");
+                setSidebarOpen(false);
+              }}
+              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold transition ${
+                activeModule === "marketing"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <TrendingUp className="h-3 w-3 shrink-0" />
+              <span>Growth</span>
+              {isMarketingBusy && (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" title="Marketing OS active" />
               )}
             </button>
             <button
@@ -585,16 +672,16 @@ export function App() {
                 setActiveModule("ads");
                 setSidebarOpen(false);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11px] font-semibold transition ${
                 activeModule === "ads"
                   ? "bg-indigo-600 text-white shadow-xs"
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              <Megaphone className="h-3.5 w-3.5" />
+              <Megaphone className="h-3 w-3 shrink-0" />
               <span>Ads</span>
               {isAdsBusy && (
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" title="Ads generation running" />
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" title="Ads generation running" />
               )}
             </button>
           </div>
@@ -698,6 +785,68 @@ export function App() {
               </div>
             </div>
           </>
+        ) : activeModule === "marketing" ? (
+          <>
+            <div className="p-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMarketingShowNewForm(true);
+                  setSidebarOpen(false);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+              >
+                <Plus className="h-4 w-4" />
+                New Marketing OS
+              </button>
+            </div>
+
+            <div className="flex flex-1 flex-col overflow-hidden px-4 pb-4">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <History className="h-3.5 w-3.5" />
+                Marketing Plans
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {marketingWorkspaces.length === 0 && (
+                  <div className="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
+                    No marketing workspaces yet. Build your first scratch-to-end plan.
+                  </div>
+                )}
+                {marketingWorkspaces.map((ws) => {
+                  const isSel = !marketingShowNewForm && activeMarketingWorkspace?.workspace_id === ws.workspace_id;
+                  return (
+                    <div
+                      key={ws.workspace_id}
+                      className={`group flex items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                        isSel
+                          ? "bg-slate-800 text-white"
+                          : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleSelectMarketingWorkspace(ws.workspace_id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-medium">{ws.business_name}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {ws.business_model} • {ws.tasks_done}/{ws.tasks_total} done • {ws.deliverables_count} assets
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMarketingWorkspace(ws.workspace_id)}
+                        title="Delete workspace"
+                        className="ml-2 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-700 hover:text-rose-400 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
         ) : (
           <>
             <div className="p-4">
@@ -764,8 +913,30 @@ export function App() {
         )}
       </aside>
 
-      {/* Main Content — keep both modules mounted so running jobs never vanish on switch */}
+      {/* Main Content — keep all modules mounted so running jobs never vanish on switch */}
       <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <div className={activeModule === "marketing" ? "block" : "hidden"}>
+          <MarketingWorkspaceView
+            skills={marketingSkills}
+            activeWorkspace={activeMarketingWorkspace}
+            showNewForm={marketingShowNewForm}
+            savedRuns={savedRuns}
+            adCampaigns={adCampaigns}
+            onBusyChange={setIsMarketingBusy}
+            onRequestNew={() => setMarketingShowNewForm(true)}
+            onWorkspaceLoaded={(ws) => {
+              setActiveMarketingWorkspace(ws);
+              void loadMarketingData();
+            }}
+            onWorkspaceCreated={(ws) => {
+              setActiveMarketingWorkspace(ws);
+              setMarketingShowNewForm(false);
+              void loadMarketingData();
+            }}
+            onUnauthorized={() => setAuthLocked(true)}
+          />
+        </div>
+
         <div className={activeModule === "ads" ? "block" : "hidden"}>
           <AdsWorkspace
             accountsStatus={adAccountsStatus}
