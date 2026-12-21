@@ -650,13 +650,25 @@ def render_full_page_html(
       --border-strong: {border_strong};
       --font-display: {display_stack};
       --font-body: {body_stack};
+      --fs-xs: clamp(0.76rem, 0.72rem + 0.2vw, 0.85rem);
+      --fs-sm: clamp(0.88rem, 0.84rem + 0.22vw, 0.96rem);
+      --fs-base: clamp(0.98rem, 0.94rem + 0.25vw, 1.08rem);
+      --fs-lg: clamp(1.15rem, 1.05rem + 0.5vw, 1.45rem);
+      --fs-xl: clamp(1.55rem, 1.3rem + 1.1vw, 2.25rem);
+      --fs-2xl: clamp(2.15rem, 1.6rem + 2.4vw, 3.45rem);
+      --radius-md: 12px;
+      --radius-lg: 18px;
     }}
     * {{ box-sizing: border-box; }}
     html {{ scroll-behavior: smooth; }}
     body {{
       margin: 0;
       font-family: var(--font-body);
-      background: var(--bg);
+      font-size: var(--fs-base);
+      background:
+        radial-gradient(900px 420px at 88% -8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 65%),
+        radial-gradient(700px 360px at 8% 12%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+        var(--bg);
       color: var(--ink);
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
@@ -665,12 +677,14 @@ def render_full_page_html(
     a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
     img {{ max-width: 100%; display: block; }}
     .container {{
-      max-width: 1120px;
+      max-width: 1160px;
       margin: 0 auto;
       padding: 0 1.5rem;
     }}
     .topbar {{
-      background: var(--bg);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
@@ -747,25 +761,32 @@ def render_full_page_html(
       .mobile-nav {{ display: block; }}
     }}
     .site-hero {{
-      background: var(--surface);
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(640px 320px at 82% 20%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 68%),
+        color-mix(in srgb, var(--surface) 76%, var(--bg));
       border-bottom: 1px solid var(--border);
-      padding: 3.5rem 0 3rem;
+      padding: 4.5rem 0 4rem;
     }}
     .hero-split {{
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 2.25rem;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 2.75rem;
       align-items: center;
     }}
     @media (max-width: 860px) {{
       .hero-split {{ grid-template-columns: 1fr; }}
     }}
     .hero-media {{
-      border: 1px solid var(--border);
-      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
       overflow: hidden;
       background: var(--bg);
       aspect-ratio: 16 / 10;
+      box-shadow: 0 24px 60px -24px color-mix(in srgb, var(--ink) 28%, transparent);
+      transform-style: preserve-3d;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
     }}
     .hero-media img {{
       width: 100%;
@@ -773,8 +794,15 @@ def render_full_page_html(
       object-fit: cover;
     }}
     .hero-eyebrow {{
-      margin: 0 0 0.75rem;
-      font-size: 0.8rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin: 0 0 1rem;
+      padding: 0.35rem 0.8rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+      font-size: var(--fs-xs);
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
@@ -782,56 +810,67 @@ def render_full_page_html(
     }}
     .site-hero h1 {{
       font-family: var(--font-display);
-      font-size: clamp(2rem, 4vw, 3.1rem);
-      line-height: 1.1;
-      margin: 0 0 1rem;
-      letter-spacing: -0.025em;
+      font-size: var(--fs-2xl);
+      line-height: 1.06;
+      margin: 0 0 1.1rem;
+      letter-spacing: -0.032em;
       color: var(--ink);
-      font-weight: 600;
+      font-weight: 700;
     }}
     .hero-sub {{
-      font-size: 1.05rem;
+      font-size: var(--fs-lg);
       color: var(--muted);
-      margin: 0 0 1.5rem;
-      max-width: 60ch;
+      margin: 0 0 1.75rem;
+      max-width: 56ch;
+      line-height: 1.55;
     }}
     .hero-actions {{
       display: flex;
       flex-wrap: wrap;
-      gap: 0.75rem;
+      gap: 0.85rem;
     }}
     .btn-primary {{
       background: var(--accent);
       color: var(--accent-ink);
-      padding: 0.75rem 1.3rem;
-      border-radius: 6px;
+      padding: 0.85rem 1.5rem;
+      border-radius: 10px;
       font-weight: 600;
-      font-size: 0.92rem;
-      display: inline-block;
-      transition: opacity 0.15s ease, transform 0.15s ease;
+      font-size: var(--fs-sm);
+      display: inline-flex;
+      align-items: center;
+      box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--accent) 60%, transparent);
+      transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
     }}
-    .btn-primary:hover {{ opacity: 0.92; text-decoration: none; transform: translateY(-1px); }}
+    .btn-primary:hover {{
+      opacity: 0.94;
+      text-decoration: none;
+      transform: translateY(-2px);
+      box-shadow: 0 16px 32px -12px color-mix(in srgb, var(--accent) 72%, transparent);
+    }}
     .btn-secondary {{
-      background: var(--bg);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      backdrop-filter: blur(10px);
       color: var(--ink);
       border: 1px solid var(--border-strong);
-      padding: 0.75rem 1.3rem;
-      border-radius: 6px;
+      padding: 0.85rem 1.5rem;
+      border-radius: 10px;
       font-weight: 600;
-      font-size: 0.92rem;
-      display: inline-block;
-      transition: border-color 0.15s ease, transform 0.15s ease;
+      font-size: var(--fs-sm);
+      display: inline-flex;
+      align-items: center;
+      transition: border-color 0.2s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     }}
-    .btn-secondary:hover {{ border-color: var(--accent); text-decoration: none; transform: translateY(-1px); }}
+    .btn-secondary:hover {{ border-color: var(--accent); text-decoration: none; transform: translateY(-2px); }}
     .hero-facts {{
       display: flex;
       flex-wrap: wrap;
-      gap: 1.15rem;
-      margin-top: 1.5rem;
-      padding-top: 1.1rem;
+      gap: 0.75rem 1.5rem;
+      margin-top: 2rem;
+      padding-top: 1.25rem;
       border-top: 1px solid var(--border);
-      font-size: 0.84rem;
+      font-size: var(--fs-xs);
       color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }}
     .band {{ padding: 3.25rem 0; }}
     .band-surface {{
@@ -888,15 +927,16 @@ def render_full_page_html(
       margin: 1.35rem 0 2rem;
     }}
     .feature-card, .step-card, .card {{
-      background: var(--surface);
+      background: color-mix(in srgb, var(--surface) 78%, var(--bg));
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1.35rem;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      border-radius: var(--radius-md);
+      padding: 1.5rem;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.28s ease;
     }}
     .feature-card:hover, .step-card:hover, .card:hover {{
-      transform: translateY(-2px);
-      border-color: var(--border-strong);
+      transform: translateY(-3px);
+      border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+      box-shadow: 0 18px 36px -22px color-mix(in srgb, var(--accent) 32%, transparent);
     }}
     .feature-card h3, .step-card h3, .card h3 {{ margin-top: 0; }}
     .feature-card p, .step-card p, .card p {{ margin-bottom: 0; }}
@@ -939,14 +979,20 @@ def render_full_page_html(
     .svc-card, .ecom-card {{
       display: flex;
       flex-direction: column;
-      background: var(--bg);
+      background: color-mix(in srgb, var(--bg) 92%, var(--surface));
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-lg);
       overflow: hidden;
       color: inherit;
-      transition: border-color 0.15s ease, transform 0.15s ease;
+      transform-style: preserve-3d;
+      transition: border-color 0.25s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
     }}
-    .svc-card:hover {{ border-color: var(--accent); transform: translateY(-2px); text-decoration: none; }}
+    .svc-card:hover, .ecom-card:hover {{
+      border-color: var(--accent);
+      transform: translateY(-4px);
+      box-shadow: 0 22px 44px -24px color-mix(in srgb, var(--accent) 38%, transparent);
+      text-decoration: none;
+    }}
     .svc-thumb {{ aspect-ratio: 16 / 10; background: var(--surface); overflow: hidden; border-bottom: 1px solid var(--border); }}
     .svc-thumb img {{ width: 100%; height: 100%; object-fit: cover; }}
     .svc-body {{ padding: 1.25rem; display: flex; flex-direction: column; flex: 1; }}
@@ -1091,6 +1137,17 @@ def render_full_page_html(
       font-size: 0.8rem;
     }}
     .related-inner a:hover {{ border-color: var(--accent); text-decoration: none; }}
+    .sr-hidden {{ opacity: 0; transform: translateY(14px); }}
+    .sr-visible {{
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      .sr-hidden {{ opacity: 1; transform: none; }}
+      .sr-visible {{ transition: none; }}
+      .svc-card, .hero-media, .feature-card, .card, .btn-primary, .btn-secondary {{ transition: none !important; }}
+    }}
   </style>
 </head>
 <body>
@@ -1151,6 +1208,42 @@ def render_full_page_html(
   </footer>
   {widgets_html}
   {ecommerce_script}
+  <script>
+    (function () {{
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var targets = document.querySelectorAll('.band .section, .svc-card, .feature-card, .step-card, .card');
+      if ('IntersectionObserver' in window && targets.length) {{
+        var obs = new IntersectionObserver(function (entries) {{
+          entries.forEach(function (e) {{
+            if (e.isIntersecting) {{
+              e.target.classList.remove('sr-hidden');
+              e.target.classList.add('sr-visible');
+              obs.unobserve(e.target);
+            }}
+          }});
+        }}, {{ threshold: 0.08 }});
+        targets.forEach(function (el) {{
+          var rect = el.getBoundingClientRect();
+          if (rect.top > window.innerHeight * 0.92) {{
+            el.classList.add('sr-hidden');
+            obs.observe(el);
+          }}
+        }});
+      }}
+      var tiltEls = document.querySelectorAll('.hero-media, .svc-card');
+      tiltEls.forEach(function (el) {{
+        el.addEventListener('mousemove', function (ev) {{
+          var r = el.getBoundingClientRect();
+          var rx = ((ev.clientY - r.top) / r.height - 0.5) * -5;
+          var ry = ((ev.clientX - r.left) / r.width - 0.5) * 6;
+          el.style.transform = 'perspective(900px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) translateY(-2px)';
+        }});
+        el.addEventListener('mouseleave', function () {{
+          el.style.transform = '';
+        }});
+      }});
+    }})();
+  </script>
 </body>
 </html>
 """

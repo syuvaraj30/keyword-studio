@@ -6,7 +6,6 @@ import {
   HelpCircle,
   History,
   Link2,
-  Lock,
   Megaphone,
   Menu,
   Plus,
@@ -507,18 +506,18 @@ export function App() {
 
   if (authLocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
+      <div className="studio-sidebar-surface flex min-h-screen items-center justify-center p-6">
         <form
           onSubmit={handleUnlock}
-          className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl"
+          className="w-full max-w-sm rounded-2xl border border-white/10 bg-slate-900/90 p-6 text-slate-100 shadow-2xl backdrop-blur-xl"
         >
           <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <Lock className="h-4 w-4" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 ring-1 ring-white/20">
+              <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="text-base font-bold">Keyword Studio</h1>
-              <p className="text-xs text-slate-400">Protected workspace</p>
+              <h1 className="text-base font-bold tracking-tight">GrowthOS Studio</h1>
+              <p className="text-xs text-slate-400">Protected AI marketing workspace</p>
             </div>
           </div>
 
@@ -553,7 +552,7 @@ export function App() {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 lg:flex-row">
       {/* Mobile Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800 bg-slate-950 px-4 py-3 text-slate-100 lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#070b14]/95 px-4 py-3 text-slate-100 backdrop-blur-md lg:hidden">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -600,18 +599,18 @@ export function App() {
 
       {/* Sidebar (Slide-over on mobile, fixed on lg+) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-950 text-slate-100 transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`studio-sidebar-surface fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col border-r border-white/10 text-slate-100 transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-600/30 ring-1 ring-white/20">
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-sm font-bold tracking-tight">Keyword Studio</div>
-              <div className="text-[11px] text-slate-400">Powered by Gemini AI</div>
+              <div className="text-sm font-bold tracking-tight">GrowthOS Studio</div>
+              <div className="text-[11px] text-slate-400">AI Marketing Suite</div>
             </div>
           </div>
           <button
@@ -914,7 +913,7 @@ export function App() {
       </aside>
 
       {/* Main Content — keep all modules mounted so running jobs never vanish on switch */}
-      <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <main className="studio-shell-bg min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
         <div className={activeModule === "marketing" ? "block" : "hidden"}>
           <MarketingWorkspaceView
             skills={marketingSkills}
