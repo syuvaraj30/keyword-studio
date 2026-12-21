@@ -1,0 +1,294 @@
+"""Pydantic models for the separated Ads Automation & Analytics module."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal, Optional
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+AdPlatform = Literal["meta", "google", "both"]
+AdMediaPreference = Literal["image", "video", "both"]
+AdObjective = Literal["LEADS", "SALES", "TRAFFIC", "AWARENESS"]
+AdIndustry = Literal[
+    "SaaS",
+    "E-commerce",
+    "Local Service",
+    "B2B Enterprise",
+    "Healthcare",
+    "Finance",
+    "Agency",
+    "Real Estate",
+    "Info Products",
+    "Mobile App",
+    "Generic",
+]
+PublishStatusMode = Literal["PAUSED", "ACTIVE"]
+
+
+# ---------------------------------------------------------------------------
+# Connected Ad Accounts (Meta Ads & Google Ads)
+# ---------------------------------------------------------------------------
+
+
+class MetaAccountConnectRequest(BaseModel):
+    account_name: str = Field(default="Meta Ad Account", max_length=120)
+    ad_account_id: str = Field(..., min_length=3, max_length=80)  # act_123456789
+    page_id: str = Field(default="", max_length=80)
+    instagram_actor_id: str = Field(default="", max_length=80)
+    access_token: str = Field(..., min_length=10, max_length=2000)
+
+
+class GoogleAccountConnectRequest(BaseModel):
+    account_name: str = Field(default="Google Ads Account", max_length=120)
+    customer_id: str = Field(..., min_length=6, max_length=40)  # 123-456-7890
+    login_customer_id: str = Field(default="", max_length=40)
+    developer_token: str = Field(..., min_length=6, max_length=500)
+    access_token: str = Field(..., min_length=10, max_length=4000)
+
+
+class ConnectedAdAccountPublic(BaseModel):
+    """Public representation of connected ad accounts (secrets redacted)."""
+
+    platform: Literal["meta", "google"]
+    connected: bool
+    account_name: str = ""
+    account_identifier: str = ""  # act_... or 123-456-7890
+    secondary_identifier: str = ""  # page_id or login_customer_id
+    currency: str = "USD"
+    verified: bool = False
+    verification_message: str = ""
+    token_masked: str = ""
+    updated_at: str = ""
+
+
+class AdAccountsStatusResponse(BaseModel):
+    meta: ConnectedAdAccountPublic
+    google: ConnectedAdAccountPublic
+
+
+# ---------------------------------------------------------------------------
+# Campaign Input & Full Automation Flow
+# ---------------------------------------------------------------------------
+
+
+class AdAutomationRequest(BaseModel):
+    business_name: str = Field(..., min_length=2, max_length=120)
+    website_url: str = Field(default="", max_length=500)
+    offer_summary: str = Field(..., min_length=10, max_length=2000)
+    industry: AdIndustry = "Generic"
+    objective: AdObjective = "LEADS"
+    platforms: AdPlatform = "both"
+    media_preference: AdMediaPreference = "both"
+    daily_budget: float = Field(default=50.0, ge=1.0, le=100000.0)
+    currency: str = Field(default="USD", min_length=3, max_length=6)
+    target_country: str = Field(default="US", min_length=2, max_length=4)
+    target_region: str = Field(default="United States", max_length=120)
+    target_audience: str = Field(default="Prospective buyers actively looking for this solution", max_length=400)
+    auto_generate_media: bool = True
+    auto_publish: bool = False
+    publish_status: PublishStatusMode = "PAUSED"
+
+
+# ---------------------------------------------------------------------------
+# Analysis, Brand DNA, Math, Concepts & Media Assets
+# ---------------------------------------------------------------------------
+
+
+class BrandDnaProfile(BaseModel):
+    brand_name: str
+    website_url: str = ""
+    offer_clarity: str
+    value_proposition: str
+    proof_points: list[str] = Field(default_factory=list)
+    objections_to_address: list[str] = Field(default_factory=list)
+    visual_style: str
+    brand_colors: list[str] = Field(default_factory=list)
+    landing_page_readiness: str = "Not checked"
+    landing_page_issues: list[str] = Field(default_factory=list)
+
+
+class UnitEconomicsPlan(BaseModel):
+    daily_budget: float
+    monthly_budget_estimate: float
+    currency: str
+    meta_daily_split: float
+    google_daily_split: float
+    recommended_bidding_meta: str
+    recommended_bidding_google: str
+    learning_phase_note: str
+    break_even_note: str
+
+
+class AdConceptSpec(BaseModel):
+    concept_id: str = Field(default_factory=lambda: str(uuid4())[:8])
+    title: str
+    angle: str
+    hook: str
+    promise: str
+    proof: str
+    cta_text: str
+    meta_primary_text: str
+    meta_headline: str
+    meta_description: str
+    google_headlines: list[str] = Field(default_factory=list)  # <=30 chars each
+    google_descriptions: list[str] = Field(default_factory=list)  # <=90 chars each
+    google_keywords: list[str] = Field(default_factory=list)
+    google_negative_keywords_note: str = ""
+    image_prompt: str
+    video_prompt: str
+    video_storyboard: list[str] = Field(default_factory=list)
+
+
+class GeneratedAdAsset(BaseModel):
+    asset_id: str = Field(default_factory=lambda: str(uuid4()))
+    campaign_id: str
+    concept_id: str
+    media_type: Literal["image", "video"]
+    aspect_ratio: str
+    platform_target: Literal["meta", "google", "both"]
+    provider: str
+    model: str
+    mime_type: str
+    file_name: str
+    public_url: str
+    width: int = 1080
+    height: int = 1080
+    duration_seconds: Optional[int] = None
+    is_fallback_preview: bool = False
+    status_note: str = ""
+    approved_for_publish: bool = True
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class PlatformPublishReceipt(BaseModel):
+    platform: Literal["meta", "google"]
+    status: Literal["published", "draft_only", "blocked", "failed"]
+    launch_mode: PublishStatusMode = "PAUSED"
+    remote_campaign_id: Optional[str] = None
+    remote_adset_or_group_id: Optional[str] = None
+    remote_creative_id: Optional[str] = None
+    remote_ad_id: Optional[str] = None
+    message: str
+    rollback_action: str = ""
+    published_at: Optional[str] = None
+
+
+class PlatformPerformanceSnapshot(BaseModel):
+    platform: Literal["meta", "google"]
+    attribution_window: str
+    data_source: Literal["live_api", "manual_import", "none"]
+    impressions: int = 0
+    clicks: int = 0
+    spend: float = 0.0
+    conversions: float = 0.0
+    conversion_value: float = 0.0
+    ctr_pct: float = 0.0
+    cpc: float = 0.0
+    cpa: Optional[float] = None
+    roas: Optional[float] = None
+    frequency: Optional[float] = None
+    fetched_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    notes: str = ""
+
+
+class AdsHealthControlFinding(BaseModel):
+    control_id: str
+    platform: Literal["meta", "google", "cross_platform"]
+    title: str
+    severity: Literal["critical", "high", "medium", "informational"]
+    status: Literal["pass", "fail", "unknown"]
+    observation: str
+    recommendation: str
+
+
+class AdsOptimizationAction(BaseModel):
+    title: str
+    platform: Literal["meta", "google", "cross_platform"]
+    priority: Literal["Critical", "High", "Medium", "Low"]
+    action: str
+    conversion_lag_gate: str
+    sample_size_gate: str
+    counter_hypothesis: str
+    boundary_conditions: str
+    rollback_step: str
+
+
+class AdsResultsAnalysis(BaseModel):
+    analyzed_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    meta_health_score: Optional[int] = None
+    meta_coverage_pct: int = 0
+    meta_coverage_status: Literal["graded", "provisional", "insufficient_evidence"] = "insufficient_evidence"
+    google_health_score: Optional[int] = None
+    google_coverage_pct: int = 0
+    google_coverage_status: Literal["graded", "provisional", "insufficient_evidence"] = "insufficient_evidence"
+    executive_summary: str
+    snapshots: list[PlatformPerformanceSnapshot] = Field(default_factory=list)
+    controls: list[AdsHealthControlFinding] = Field(default_factory=list)
+    optimizations: list[AdsOptimizationAction] = Field(default_factory=list)
+
+
+class AdCampaignWorkspace(BaseModel):
+    campaign_id: str = Field(default_factory=lambda: str(uuid4()))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    request: AdAutomationRequest
+    stage: Literal["analyzed", "media_ready", "published", "results_analyzed"] = "analyzed"
+    brand_dna: BrandDnaProfile
+    unit_economics: UnitEconomicsPlan
+    concepts: list[AdConceptSpec] = Field(default_factory=list)
+    assets: list[GeneratedAdAsset] = Field(default_factory=list)
+    publish_receipts: list[PlatformPublishReceipt] = Field(default_factory=list)
+    results_analysis: Optional[AdsResultsAnalysis] = None
+    llm_model: Optional[str] = None
+
+
+class AdCampaignSummary(BaseModel):
+    campaign_id: str
+    business_name: str
+    platforms: AdPlatform
+    objective: AdObjective
+    stage: str
+    daily_budget: float
+    currency: str
+    assets_count: int
+    published_platforms: list[str] = Field(default_factory=list)
+    updated_at: str
+
+
+class PublishCampaignRequest(BaseModel):
+    platforms: AdPlatform = "both"
+    launch_status: PublishStatusMode = "PAUSED"
+    concept_id: Optional[str] = None
+    asset_id: Optional[str] = None
+    destination_url: Optional[str] = None
+
+
+class GenerateMediaRequest(BaseModel):
+    concept_id: Optional[str] = None
+    media_type: AdMediaPreference = "both"
+    aspect_ratio: Literal["1:1", "9:16", "16:9", "4:5"] = "1:1"
+
+
+class ManualMetricsImportRequest(BaseModel):
+    platform: Literal["meta", "google"]
+    impressions: int = Field(ge=0)
+    clicks: int = Field(ge=0)
+    spend: float = Field(ge=0.0)
+    conversions: float = Field(ge=0.0, default=0.0)
+    conversion_value: float = Field(ge=0.0, default=0.0)
+    frequency: Optional[float] = Field(default=None, ge=0.0)
+
+
+class AdsJobStatus(BaseModel):
+    job_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    stage: str
+    progress: int = Field(ge=0, le=100)
+    message: str
+    campaign_id: Optional[str] = None
+    error: Optional[str] = None
+    created_at: str
+    updated_at: str
+    result: Optional[AdCampaignWorkspace] = None

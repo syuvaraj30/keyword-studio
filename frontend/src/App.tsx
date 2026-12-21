@@ -7,8 +7,10 @@ import {
   History,
   Link2,
   Lock,
+  Megaphone,
   Menu,
   Plus,
+  Search,
   Sparkles,
   Tags,
   Trash2,
@@ -40,6 +42,18 @@ import type {
 } from "./types";
 import { ResearchForm } from "./components/ResearchForm";
 import { ResultsDashboard, type DashboardTab } from "./components/ResultsDashboard";
+import { AdsWorkspace } from "./components/ads/AdsWorkspace";
+import {
+  deleteAdCampaign,
+  fetchAdAccountsStatus,
+  getAdCampaignDetail,
+  listAdCampaigns,
+} from "./adsApi";
+import type {
+  AdAccountsStatusResponse,
+  AdCampaignSummary,
+  AdCampaignWorkspace,
+} from "./adsTypes";
 
 function createEmptyRun(serpInsights?: SerpInsightsSummary): KeywordSearchOutput {
   return {
@@ -98,6 +112,30 @@ export function App() {
   const [activeTab, setActiveTab] = useState<DashboardTab>("keywords");
   const [standaloneSerp, setStandaloneSerp] = useState<SerpInsightsSummary | undefined>(undefined);
 
+  // Separated Module Switcher: 1. Keyword Research | 2. Ads
+  const [activeModule, setActiveModule] = useState<"keyword_research" | "ads">("keyword_research");
+  const [adAccountsStatus, setAdAccountsStatus] = useState<AdAccountsStatusResponse | null>(null);
+  const [adCampaigns, setAdCampaigns] = useState<AdCampaignSummary[]>([]);
+  const [activeAdCampaign, setActiveAdCampaign] = useState<AdCampaignWorkspace | null>(null);
+  const [adsShowNewForm, setAdsShowNewForm] = useState(true);
+
+  const loadAdsData = useCallback(async () => {
+    try {
+      const [acct, camps] = await Promise.all([
+        fetchAdAccountsStatus(),
+        listAdCampaigns(),
+      ]);
+      setAdAccountsStatus(acct);
+      setAdCampaigns(camps);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error("Failed loading Ads module data:", err);
+      }
+    }
+  }, []);
+
   const loadSidebarData = useCallback(async () => {
     try {
       const [status, runs] = await Promise.all([
@@ -106,6 +144,7 @@ export function App() {
       ]);
       setProvidersStatus(status);
       setSavedRuns(runs);
+      void loadAdsData();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         setAuthLocked(true);
@@ -113,7 +152,7 @@ export function App() {
         console.error("Failed loading initial studio state:", err);
       }
     }
-  }, []);
+  }, [loadAdsData]);
 
   useEffect(() => {
     void (async () => {
@@ -228,6 +267,38 @@ export function App() {
         setActiveRun(null);
       }
       await loadSidebarData();
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleSelectAdCampaign = async (campaignId: string) => {
+    setSidebarOpen(false);
+    try {
+      const detail = await getAdCampaignDetail(campaignId);
+      setActiveAdCampaign(detail);
+      setAdsShowNewForm(false);
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthLocked(true);
+      } else {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleDeleteAdCampaign = async (campaignId: string) => {
+    try {
+      await deleteAdCampaign(campaignId);
+      if (activeAdCampaign?.campaign_id === campaignId) {
+        setActiveAdCampaign(null);
+        setAdsShowNewForm(true);
+      }
+      await loadAdsData();
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         setAuthLocked(true);
@@ -432,9 +503,14 @@ export function App() {
         <button
           type="button"
           onClick={() => {
-            setActiveRun(null);
-            setWorkspaceView("research_form");
-            setErrorMessage(null);
+            if (activeModule === "ads") {
+              setAdsShowNewForm(true);
+              setActiveAdCampaign(null);
+            } else {
+              setActiveRun(null);
+              setWorkspaceView("research_form");
+              setErrorMessage(null);
+            }
             setSidebarOpen(false);
           }}
           className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
@@ -478,106 +554,229 @@ export function App() {
           </button>
         </div>
 
-        <div className="p-4">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveRun(null);
-              setWorkspaceView("research_form");
-              setErrorMessage(null);
-              setSidebarOpen(false);
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
-          >
-            <Plus className="h-4 w-4" />
-            New Keyword Research
-          </button>
+        {/* Two Separate Modules Switcher: 1. Keyword Research | 2. Ads */}
+        <div className="border-b border-slate-800 px-4 py-3">
+          <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Modules
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("keyword_research");
+                setSidebarOpen(false);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+                activeModule === "keyword_research"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Keywords</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("ads");
+                setSidebarOpen(false);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+                activeModule === "ads"
+                  ? "bg-indigo-600 text-white shadow-xs"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Megaphone className="h-3.5 w-3.5" />
+              <span>Ads</span>
+            </button>
+          </div>
         </div>
 
-        {/* Workspace Navigation Tabs */}
-        <div className="mx-4 mb-4 space-y-1">
-          <div className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Workspace Tabs
-          </div>
-          {[
-            { id: "keywords" as const, label: "Keywords & Clusters", icon: Tags },
-            { id: "serp" as const, label: "People Also Ask & Search", icon: HelpCircle },
-            { id: "report" as const, label: "AI Strategy Report", icon: FileText },
-            { id: "audit" as const, label: "SEO Audit", icon: ClipboardCheck },
-            { id: "website" as const, label: "Website Builder", icon: Globe },
-            { id: "backlinks" as const, label: "AI Backlink Engine", icon: Link2 },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive = workspaceView === "dashboard" && activeTab === item.id;
-            return (
+        {activeModule === "keyword_research" ? (
+          <>
+            <div className="p-4">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => handleSelectSidebarTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
-                  isActive
-                    ? "bg-indigo-600/20 text-white ring-1 ring-inset ring-indigo-500/40"
-                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                }`}
+                onClick={() => {
+                  setActiveRun(null);
+                  setWorkspaceView("research_form");
+                  setErrorMessage(null);
+                  setSidebarOpen(false);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
               >
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-400" : "text-slate-400"}`} />
-                <span className="truncate">{item.label}</span>
+                <Plus className="h-4 w-4" />
+                New Keyword Research
               </button>
-            );
-          })}
-        </div>
+            </div>
 
-        {/* Saved Runs History */}
-        <div className="flex flex-1 flex-col overflow-hidden px-4 pb-4">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <History className="h-3.5 w-3.5" />
-            Saved Research Runs
-          </div>
-          <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
-            {savedRuns.length === 0 && (
-              <div className="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
-                No saved runs yet. Run your first business analysis.
+            {/* Workspace Navigation Tabs */}
+            <div className="mx-4 mb-4 space-y-1">
+              <div className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Workspace Tabs
               </div>
-            )}
-            {savedRuns.map((item) => {
-              const isSelected = activeRun?.metadata.run_id === item.run_id;
-              return (
-                <div
-                  key={item.run_id}
-                  className={`group flex items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
-                    isSelected
-                      ? "bg-slate-800 text-white"
-                      : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }`}
-                >
+              {[
+                { id: "keywords" as const, label: "Keywords & Clusters", icon: Tags },
+                { id: "serp" as const, label: "People Also Ask & Search", icon: HelpCircle },
+                { id: "report" as const, label: "AI Strategy Report", icon: FileText },
+                { id: "audit" as const, label: "SEO Audit", icon: ClipboardCheck },
+                { id: "website" as const, label: "Website Builder", icon: Globe },
+                { id: "backlinks" as const, label: "AI Backlink Engine", icon: Link2 },
+              ].map((item) => {
+                const Icon = item.icon;
+                const isActive = workspaceView === "dashboard" && activeTab === item.id;
+                return (
                   <button
+                    key={item.id}
                     type="button"
-                    onClick={() => void handleSelectSavedRun(item.run_id)}
-                    className="min-w-0 flex-1 text-left"
+                    onClick={() => handleSelectSidebarTab(item.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                      isActive
+                        ? "bg-indigo-600/20 text-white ring-1 ring-inset ring-indigo-500/40"
+                        : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                    }`}
                   >
-                    <div className="truncate font-medium">{item.business_name}</div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-400">
-                      {item.keyword_count} kw • {item.country_code} • AI Strategy
+                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-400" : "text-slate-400"}`} />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Saved Runs History */}
+            <div className="flex flex-1 flex-col overflow-hidden px-4 pb-4">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <History className="h-3.5 w-3.5" />
+                Saved Research Runs
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {savedRuns.length === 0 && (
+                  <div className="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
+                    No saved runs yet. Run your first business analysis.
+                  </div>
+                )}
+                {savedRuns.map((item) => {
+                  const isSelected = activeRun?.metadata.run_id === item.run_id;
+                  return (
+                    <div
+                      key={item.run_id}
+                      className={`group flex items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                        isSelected
+                          ? "bg-slate-800 text-white"
+                          : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleSelectSavedRun(item.run_id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-medium">{item.business_name}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {item.keyword_count} kw • {item.country_code} • AI Strategy
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRun(item.run_id)}
+                        title="Delete run"
+                        className="ml-2 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-700 hover:text-rose-400 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteRun(item.run_id)}
-                    title="Delete run"
-                    className="ml-2 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-700 hover:text-rose-400 group-hover:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="p-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveAdCampaign(null);
+                  setAdsShowNewForm(true);
+                  setSidebarOpen(false);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
+              >
+                <Plus className="h-4 w-4" />
+                New Ad Campaign
+              </button>
+            </div>
+
+            <div className="flex flex-1 flex-col overflow-hidden px-4 pb-4">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <History className="h-3.5 w-3.5" />
+                Ad Campaigns
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+                {adCampaigns.length === 0 && (
+                  <div className="rounded-lg border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
+                    No ad campaigns yet. Launch your first automated campaign.
+                  </div>
+                )}
+                {adCampaigns.map((camp) => {
+                  const isSel = !adsShowNewForm && activeAdCampaign?.campaign_id === camp.campaign_id;
+                  return (
+                    <div
+                      key={camp.campaign_id}
+                      className={`group flex items-center justify-between rounded-xl px-3 py-2 text-xs transition ${
+                        isSel
+                          ? "bg-slate-800 text-white"
+                          : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleSelectAdCampaign(camp.campaign_id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-medium">{camp.business_name}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {camp.platforms.toUpperCase()} • {camp.currency} {camp.daily_budget}/d • {camp.stage}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteAdCampaign(camp.campaign_id)}
+                        title="Delete campaign"
+                        className="ml-2 rounded p-1 text-slate-500 opacity-0 transition hover:bg-slate-700 hover:text-rose-400 group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </aside>
 
       {/* Main Content */}
       <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-        {workspaceView === "dashboard" ? (
+        {activeModule === "ads" ? (
+          <AdsWorkspace
+            accountsStatus={adAccountsStatus}
+            activeCampaign={activeAdCampaign}
+            showNewForm={adsShowNewForm}
+            onRefreshAccounts={loadAdsData}
+            onCampaignLoaded={(camp) => {
+              setActiveAdCampaign(camp);
+              void loadAdsData();
+            }}
+            onCampaignCreated={(camp) => {
+              setActiveAdCampaign(camp);
+              setAdsShowNewForm(false);
+              void loadAdsData();
+            }}
+            onUnauthorized={() => setAuthLocked(true)}
+          />
+        ) : workspaceView === "dashboard" ? (
           <ResultsDashboard
             run={activeRun ?? createEmptyRun(standaloneSerp)}
             serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}

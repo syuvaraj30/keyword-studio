@@ -55,6 +55,7 @@ from app.providers.serp import (
     SerperSerpProvider,
     SerpInsightsProvider,
 )
+from app.ads.router import ads_router
 from app.decision_report import build_decision_report
 from app.seo_audit.router import seo_audit_router
 from app.seo_outreach.router import stage3_router
@@ -136,6 +137,7 @@ app.add_middleware(
 )
 app.include_router(stage3_router)
 app.include_router(seo_audit_router)
+app.include_router(ads_router)
 
 
 class AccessVerifyRequest(BaseModel):
