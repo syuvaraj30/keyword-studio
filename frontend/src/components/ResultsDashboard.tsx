@@ -22,10 +22,14 @@ import { DecisionReportTab } from "./DecisionReportTab";
 import { SeoAuditTab } from "./SeoAuditTab";
 import { BacklinkEngineShell } from "./stage3/BacklinkEngineShell";
 
+export type DashboardTab = "keywords" | "serp" | "report" | "audit" | "website" | "backlinks";
+
 interface ResultsDashboardProps {
   run: KeywordSearchOutput;
   serpConfigured: boolean;
   activeSerpProvider: string;
+  activeTab?: DashboardTab;
+  onTabChange?: (tab: DashboardTab) => void;
   onUpdateKeyword: (
     keywordId: string,
     patch: {
@@ -63,12 +67,22 @@ export function ResultsDashboard({
   run,
   serpConfigured,
   activeSerpProvider,
+  activeTab: controlledTab,
+  onTabChange,
   onUpdateKeyword,
   onLookupSerp,
   onUnauthorized,
   onNewResearch,
 }: ResultsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "audit" | "website" | "backlinks">("keywords");
+  const [internalTab, setInternalTab] = useState<DashboardTab>("keywords");
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: DashboardTab) => {
+    if (onTabChange) {
+      onTabChange(tab);
+    } else {
+      setInternalTab(tab);
+    }
+  };
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");

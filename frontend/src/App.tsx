@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  CheckCircle2,
   ClipboardCheck,
-  Database,
+  FileText,
+  Globe,
+  HelpCircle,
   History,
+  Link2,
   Lock,
   Menu,
   Plus,
   Sparkles,
+  Tags,
   Trash2,
   X,
 } from "lucide-react";
@@ -35,7 +38,7 @@ import type {
   SearchIntent,
 } from "./types";
 import { ResearchForm } from "./components/ResearchForm";
-import { ResultsDashboard } from "./components/ResultsDashboard";
+import { ResultsDashboard, type DashboardTab } from "./components/ResultsDashboard";
 import { SeoAuditTab } from "./components/SeoAuditTab";
 
 export function App() {
@@ -52,6 +55,7 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [standaloneAuditOpen, setStandaloneAuditOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<DashboardTab>("keywords");
 
   const loadSidebarData = useCallback(async () => {
     try {
@@ -147,10 +151,13 @@ export function App() {
     }
   };
 
-  const handleSelectSavedRun = async (runId: string) => {
+  const handleSelectSavedRun = async (runId: string, targetTab?: DashboardTab) => {
     setErrorMessage(null);
     setSidebarOpen(false);
     setStandaloneAuditOpen(false);
+    if (targetTab) {
+      setActiveTab(targetTab);
+    }
     try {
       const detail = await fetchRunDetail(runId);
       setActiveRun(detail);
@@ -161,6 +168,30 @@ export function App() {
       } else {
         setErrorMessage(err instanceof Error ? err.message : "Failed to load run");
       }
+    }
+  };
+
+  const handleSelectSidebarTab = async (tab: DashboardTab) => {
+    setSidebarOpen(false);
+    setErrorMessage(null);
+    if (tab === "audit" && !activeRun) {
+      setStandaloneAuditOpen(true);
+      setActiveTab("audit");
+      return;
+    }
+    if (activeRun) {
+      setStandaloneAuditOpen(false);
+      setActiveTab(tab);
+      return;
+    }
+    if (savedRuns.length > 0) {
+      await handleSelectSavedRun(savedRuns[0].run_id, tab);
+      return;
+    }
+    setStandaloneAuditOpen(false);
+    setActiveTab(tab);
+    if (tab !== "keywords") {
+      setErrorMessage("Run a Keyword Research analysis first (or select SEO Audit to audit any URL directly).");
     }
   };
 
@@ -392,7 +423,7 @@ export function App() {
           </button>
         </div>
 
-        <div className="space-y-2 p-4">
+        <div className="p-4">
           <button
             type="button"
             onClick={() => {
@@ -406,62 +437,41 @@ export function App() {
             <Plus className="h-4 w-4" />
             New Keyword Research
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveRun(null);
-              setStandaloneAuditOpen(true);
-              setErrorMessage(null);
-              setSidebarOpen(false);
-            }}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-              standaloneAuditOpen && !activeRun
-                ? "border-indigo-500 bg-indigo-950/60 text-white"
-                : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
-            }`}
-          >
-            <ClipboardCheck className="h-4 w-4 text-indigo-400" />
-            SEO Audit
-          </button>
         </div>
 
-        {/* Provider Status Card */}
-        <div className="mx-4 mb-4 rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-xs">
-          <div className="mb-2 flex items-center gap-1.5 font-semibold text-slate-300">
-            <Database className="h-3.5 w-3.5 text-indigo-400" />
-            Connected Engines
+        {/* Workspace Navigation Tabs */}
+        <div className="mx-4 mb-4 space-y-1">
+          <div className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Workspace Tabs
           </div>
-          <div className="space-y-1.5 text-slate-400">
-            <div className="flex items-center justify-between">
-              <span>Gemini AI</span>
-              <span
-                className={`inline-flex items-center gap-1 font-medium ${
-                  providersStatus?.gemini.configured ? "text-emerald-400" : "text-rose-400"
+          {[
+            { id: "keywords" as const, label: "Keywords & Clusters", icon: Tags },
+            { id: "serp" as const, label: "People Also Ask & Search", icon: HelpCircle },
+            { id: "report" as const, label: "AI Strategy Report", icon: FileText },
+            { id: "audit" as const, label: "SEO Audit", icon: ClipboardCheck },
+            { id: "website" as const, label: "Website Builder", icon: Globe },
+            { id: "backlinks" as const, label: "AI Backlink Engine", icon: Link2 },
+          ].map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              (activeRun && activeTab === item.id) ||
+              (!activeRun && standaloneAuditOpen && item.id === "audit");
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void handleSelectSidebarTab(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
+                  isActive
+                    ? "bg-indigo-600/20 text-white ring-1 ring-inset ring-indigo-500/40"
+                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
                 }`}
               >
-                <CheckCircle2 className="h-3 w-3" />
-                {providersStatus?.gemini.configured ? providersStatus.gemini.model : "Missing key"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Research Mode</span>
-              <span className="font-medium text-indigo-400">Gemini AI Only</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Google SERP</span>
-              <span
-                className={`font-medium ${
-                  providersStatus?.serp?.verified_serp_available
-                    ? "text-emerald-400"
-                    : "text-amber-400"
-                }`}
-              >
-                {providersStatus?.serp?.verified_serp_available
-                  ? providersStatus.serp.active_provider
-                  : "Not configured"}
-              </span>
-            </div>
-          </div>
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-indigo-400" : "text-slate-400"}`} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Saved Runs History */}
@@ -519,6 +529,8 @@ export function App() {
             run={activeRun}
             serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}
             activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
             onUpdateKeyword={handleUpdateKeyword}
             onLookupSerp={handleLookupSerp}
             onUnauthorized={() => setAuthLocked(true)}
