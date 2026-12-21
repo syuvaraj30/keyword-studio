@@ -157,6 +157,8 @@ export function ResultsDashboard({
     }
   };
 
+  const isEmptyRun = !run.metadata.run_id;
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -164,7 +166,7 @@ export function ResultsDashboard({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {run.business_name}
+              {run.business_name || "Keyword Studio Workspace"}
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20">
               <Sparkles className="h-3.5 w-3.5" />
@@ -172,27 +174,34 @@ export function ResultsDashboard({
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-500">
-            {run.localization.city_region} ({run.localization.country_code}) •{" "}
-            {run.localization.language_code} • Model:{" "}
-            <span className="font-medium text-slate-700">{run.metadata.llm_model}</span>
+            {isEmptyRun
+              ? "Empty workspace — select a saved run or start New Keyword Research to populate data"
+              : `${run.localization.city_region} (${run.localization.country_code}) • ${run.localization.language_code} • Model: `}
+            {!isEmptyRun && (
+              <span className="font-medium text-slate-700">{run.metadata.llm_model}</span>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={getExportUrl(run.metadata.run_id, "csv")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
-          </a>
-          <a
-            href={getExportUrl(run.metadata.run_id, "json")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            JSON
-          </a>
+          {!isEmptyRun && (
+            <>
+              <a
+                href={getExportUrl(run.metadata.run_id, "csv")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </a>
+              <a
+                href={getExportUrl(run.metadata.run_id, "json")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                JSON
+              </a>
+            </>
+          )}
           <button
             type="button"
             onClick={onNewResearch}

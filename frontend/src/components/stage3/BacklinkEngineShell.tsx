@@ -42,6 +42,61 @@ const MODULES = [
   { id: "monitoring", label: "9. Monitoring & Reports" },
 ] as const;
 
+function createEmptyStage3Workspace(): CampaignWorkspaceState {
+  const now = new Date().toISOString();
+  return {
+    campaign: {
+      campaign_id: "",
+      agency_id: "",
+      client_id: "",
+      run_id: null,
+      website_id: null,
+      is_demo: false,
+      business_name: "",
+      website_url: "",
+      business_category: "",
+      business_description: "",
+      products_services: [],
+      target_country: "US",
+      target_keywords: [],
+      target_landing_pages: [],
+      competitors: [],
+      seo_positioning_summary: "",
+      ideal_publisher_types: [],
+      value_angles_for_outreach: [],
+      data_origin: "AI",
+      created_at: now,
+      updated_at: now,
+    },
+    summary: {
+      campaign_id: "",
+      is_demo: false,
+      total_prospects: 0,
+      qualified_prospects: 0,
+      ai_content_kits_generated: 0,
+      outreach_campaigns_active: 0,
+      published_backlinks: 0,
+      verified_backlinks: 0,
+      lost_backlinks: 0,
+      changed_backlinks: 0,
+      pending_verification: 0,
+      avg_opportunity_score: 0,
+      quality_chart: [],
+      status_chart: [],
+      category_chart: [],
+      recent_activities: [],
+    },
+    prospects: [],
+    competitors: [],
+    anchors: [],
+    content_assets: [],
+    outreach_records: [],
+    backlinks: [],
+    verification_logs: [],
+    monitoring_history: [],
+  };
+}
+
 export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShellProps) {
   const [campaigns, setCampaigns] = useState<BacklinkCampaignProfile[]>([]);
   const [workspace, setWorkspace] = useState<CampaignWorkspaceState | null>(null);
@@ -72,14 +127,14 @@ export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShell
     void (async () => {
       setLoading(true);
       try {
-        const list = await listStage3Campaigns(run.metadata.run_id);
+        const list = run.metadata.run_id ? await listStage3Campaigns(run.metadata.run_id) : [];
         const allList = list.length > 0 ? list : await listStage3Campaigns();
         if (cancelled) return;
         setCampaigns(allList);
         if (allList.length > 0) {
           const ws = await getStage3Workspace(allList[0].campaign_id);
           if (!cancelled) setWorkspace(ws);
-        } else {
+        } else if (run.metadata.run_id && run.business_name) {
           // Automatically analyze & create the workspace profile using both run_id and inline run data
           const ws = await analyzeBusinessProfile({
             run_id: run.metadata.run_id,
@@ -95,6 +150,8 @@ export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShell
             setWorkspace(ws);
             setCampaigns([ws.campaign]);
           }
+        } else {
+          if (!cancelled) setWorkspace(createEmptyStage3Workspace());
         }
       } catch (err) {
         if (err instanceof Error && err.name === "UnauthorizedError") {
@@ -195,7 +252,7 @@ export function BacklinkEngineShell({ run, onUnauthorized }: BacklinkEngineShell
           )}
           <button
             type="button"
-            disabled={busyAction}
+            disabled={busyAction || !run.metadata.run_id}
             onClick={() => void handleInitFromRun()}
             className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >

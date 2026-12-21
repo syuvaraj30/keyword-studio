@@ -96,6 +96,34 @@ export function DecisionReportTab({ run, onUnauthorized }: DecisionReportTabProp
 
   useEffect(() => {
     let cancelled = false;
+    if (!run.metadata.run_id || run.keywords.length === 0) {
+      setReport({
+        run_id: run.metadata.run_id || "",
+        business_name: run.business_name || "Workspace",
+        city_region: run.localization.city_region || "—",
+        country_code: run.localization.country_code || "US",
+        metrics_verified: false,
+        metrics_provider: "none",
+        total_keywords: 0,
+        organic_keyword_count: 0,
+        paid_keyword_count: 0,
+        dual_channel_count: 0,
+        blog_keyword_count: 0,
+        executive_summary: "",
+        buckets: [
+          { bucket_name: "Organic Service Pages (SEO)", focus: "", recommended_timeline: "", keyword_count: 0, avg_priority_score: 0, verified_monthly_volume: null, avg_verified_cpc: null, top_keywords: [] },
+          { bucket_name: "Dual Capture (SEO + Paid Ads)", focus: "", recommended_timeline: "", keyword_count: 0, avg_priority_score: 0, verified_monthly_volume: null, avg_verified_cpc: null, top_keywords: [] },
+          { bucket_name: "Paid Search Only (Google Ads)", focus: "", recommended_timeline: "", keyword_count: 0, avg_priority_score: 0, verified_monthly_volume: null, avg_verified_cpc: null, top_keywords: [] },
+          { bucket_name: "Organic Content & Blog (SEO)", focus: "", recommended_timeline: "", keyword_count: 0, avg_priority_score: 0, verified_monthly_volume: null, avg_verified_cpc: null, top_keywords: [] },
+        ],
+        cluster_recommendations: [],
+        decision_rules: [],
+      });
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     void (async () => {
@@ -157,7 +185,9 @@ export function DecisionReportTab({ run, onUnauthorized }: DecisionReportTabProp
     const highIntentTotal = report.paid_keyword_count;
 
     const summary =
-      highIntentTotal > 0
+      report.total_keywords === 0
+        ? "No keywords analyzed yet. Start a New Keyword Research run or select a saved run to generate your tailored AI strategy report."
+        : highIntentTotal > 0
         ? `Prioritize a full-funnel AI content and SEO strategy for ${report.business_name} in ${report.city_region}: launch dedicated conversion and service pages for the ${highIntentTotal} highest-intent keywords first, while building ${serviceAndOrganicOnly} service and blog authority topics to capture compounding organic search demand.`
         : `Focus on compounding organic SEO for ${report.business_name} in ${report.city_region}: build dedicated service pages for ${report.organic_keyword_count} core keywords alongside supporting informational guides.`;
 

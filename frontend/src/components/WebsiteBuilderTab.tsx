@@ -82,11 +82,15 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
   const [servicesText, setServicesText] = useState(defaultServices);
   const [clientPhone, setClientPhone] = useState("+91-98400-00000");
   const [targetAudience, setTargetAudience] = useState(
-    `Homeowners and commercial buyers in ${run.localization.city_region}`
+    run.localization.city_region
+      ? `Homeowners and commercial buyers in ${run.localization.city_region}`
+      : ""
   );
   const [businessDescription, setBusinessDescription] = useState(
     run.strategy_summary.rationale ||
-      `${run.business_name} serves clients in ${run.localization.city_region} with specialized services.`
+      (run.business_name
+        ? `${run.business_name} serves clients in ${run.localization.city_region} with specialized services.`
+        : "")
   );
 
   // Ecommerce Settings
@@ -111,7 +115,9 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
   const [calendlyUrl, setCalendlyUrl] = useState("");
   const [liveChatEnabled, setLiveChatEnabled] = useState(true);
   const [liveChatGreeting, setLiveChatGreeting] = useState(
-    `Hi! Welcome to ${run.business_name}. How can we assist you in ${run.localization.city_region}?`
+    run.business_name
+      ? `Hi! Welcome to ${run.business_name}. How can we assist you in ${run.localization.city_region}?`
+      : "Hi! Welcome. How can we assist you today?"
   );
 
   const [savedWebsites, setSavedWebsites] = useState<WebsiteSummaryItem[]>([]);
@@ -129,7 +135,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
     let cancelled = false;
     void (async () => {
       try {
-        const items = await listWebsites(run.metadata.run_id);
+        const items = await listWebsites(run.metadata.run_id || undefined);
         if (cancelled) return;
         setSavedWebsites(items);
         if (items.length > 0) {
@@ -178,8 +184,8 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
 
     try {
       const result = await generateWebsite({
-        run_id: run.metadata.run_id,
-        business_name: run.business_name,
+        run_id: run.metadata.run_id || undefined,
+        business_name: run.business_name || undefined,
         business_description: businessDescription.trim(),
         services,
         location_city_region: run.localization.city_region,

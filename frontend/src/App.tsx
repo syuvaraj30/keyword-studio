@@ -36,10 +36,50 @@ import type {
   ResearchJobStatus,
   RunSummaryItem,
   SearchIntent,
+  SerpInsightsSummary,
 } from "./types";
 import { ResearchForm } from "./components/ResearchForm";
 import { ResultsDashboard, type DashboardTab } from "./components/ResultsDashboard";
-import { SeoAuditTab } from "./components/SeoAuditTab";
+
+function createEmptyRun(serpInsights?: SerpInsightsSummary): KeywordSearchOutput {
+  return {
+    client_id: null,
+    business_name: "",
+    localization: {
+      seed_keywords: [],
+      ai_expanded_keywords: [],
+      country_code: "US",
+      city_region: "",
+      language_code: "en-US",
+    },
+    strategy_summary: {
+      seo_pillars: [],
+      ppc_targets: [],
+      rationale: null,
+      quick_wins: [],
+    },
+    clusters: [],
+    keywords: [],
+    metadata: {
+      run_id: "",
+      created_at: "",
+      total_raw_ideas: 0,
+      deduplicated_count: 0,
+      sent_to_llm_count: 0,
+      validated_count: 0,
+      rejected_hallucinations: [],
+      llm_provider: "gemini",
+      llm_model: "gemini",
+      metrics_provider: "none",
+      metrics_verified: false,
+      verified_keyword_count: 0,
+      unverified_keyword_count: 0,
+      cached_hits: 0,
+      provider_warnings: [],
+    },
+    serp_insights: serpInsights,
+  };
+}
 
 export function App() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -54,8 +94,9 @@ export function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [standaloneAuditOpen, setStandaloneAuditOpen] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<"research_form" | "dashboard">("research_form");
   const [activeTab, setActiveTab] = useState<DashboardTab>("keywords");
+  const [standaloneSerp, setStandaloneSerp] = useState<SerpInsightsSummary | undefined>(undefined);
 
   const loadSidebarData = useCallback(async () => {
     try {
@@ -103,6 +144,8 @@ export function App() {
         setActiveJob(updated);
         if (updated.status === "completed" && updated.result) {
           setActiveRun(updated.result);
+          setActiveTab("keywords");
+          setWorkspaceView("dashboard");
           setIsSubmitting(false);
           void loadSidebarData();
         } else if (updated.status === "failed") {
@@ -154,7 +197,7 @@ export function App() {
   const handleSelectSavedRun = async (runId: string, targetTab?: DashboardTab) => {
     setErrorMessage(null);
     setSidebarOpen(false);
-    setStandaloneAuditOpen(false);
+    setWorkspaceView("dashboard");
     if (targetTab) {
       setActiveTab(targetTab);
     }
@@ -171,28 +214,11 @@ export function App() {
     }
   };
 
-  const handleSelectSidebarTab = async (tab: DashboardTab) => {
+  const handleSelectSidebarTab = (tab: DashboardTab) => {
     setSidebarOpen(false);
     setErrorMessage(null);
-    if (tab === "audit" && !activeRun) {
-      setStandaloneAuditOpen(true);
-      setActiveTab("audit");
-      return;
-    }
-    if (activeRun) {
-      setStandaloneAuditOpen(false);
-      setActiveTab(tab);
-      return;
-    }
-    if (savedRuns.length > 0) {
-      await handleSelectSavedRun(savedRuns[0].run_id, tab);
-      return;
-    }
-    setStandaloneAuditOpen(false);
     setActiveTab(tab);
-    if (tab !== "keywords") {
-      setErrorMessage("Run a Keyword Research analysis first (or select SEO Audit to audit any URL directly).");
-    }
+    setWorkspaceView("dashboard");
   };
 
   const handleDeleteRun = async (runId: string) => {
@@ -235,7 +261,36 @@ export function App() {
     countryOverride?: string,
     digDeeper = false
   ) => {
-    if (!activeRun) return;
+    if (!activeRun) {
+      const standalone = await fetchStandaloneSerp(
+        query,
+        countryOverride || "US",
+        "en-US",
+        digDeeper
+      );
+      setStandaloneSerp((existing) => {
+        const seenQ = new Set((existing?.people_also_ask || []).map((p) => p.question.toLowerCase()));
+        const seenR = new Set((existing?.people_also_search_for || []).map((r) => r.query.toLowerCase()));
+        return {
+          provider: standalone.provider,
+          verified: Boolean(existing?.verified || standalone.verified),
+          queried_seeds: Array.from(new Set([...(existing?.queried_seeds || []), ...standalone.queried_seeds])),
+          people_also_ask: [
+            ...(existing?.people_also_ask || []),
+            ...standalone.people_also_ask.filter((p) => !seenQ.has(p.question.toLowerCase())),
+          ],
+          people_also_search_for: [
+            ...(existing?.people_also_search_for || []),
+            ...standalone.people_also_search_for.filter((r) => !seenR.has(r.query.toLowerCase())),
+          ],
+          autocomplete_suggestions: Array.from(
+            new Set([...(existing?.autocomplete_suggestions || []), ...(standalone.autocomplete_suggestions || [])])
+          ),
+          warnings: standalone.warnings,
+        };
+      });
+      return;
+    }
     const country = countryOverride || activeRun.localization.country_code;
     try {
       const updated = await lookupSerpForRun(
@@ -378,7 +433,7 @@ export function App() {
           type="button"
           onClick={() => {
             setActiveRun(null);
-            setStandaloneAuditOpen(false);
+            setWorkspaceView("research_form");
             setErrorMessage(null);
             setSidebarOpen(false);
           }}
@@ -428,7 +483,7 @@ export function App() {
             type="button"
             onClick={() => {
               setActiveRun(null);
-              setStandaloneAuditOpen(false);
+              setWorkspaceView("research_form");
               setErrorMessage(null);
               setSidebarOpen(false);
             }}
@@ -453,14 +508,12 @@ export function App() {
             { id: "backlinks" as const, label: "AI Backlink Engine", icon: Link2 },
           ].map((item) => {
             const Icon = item.icon;
-            const isActive =
-              (activeRun && activeTab === item.id) ||
-              (!activeRun && standaloneAuditOpen && item.id === "audit");
+            const isActive = workspaceView === "dashboard" && activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => void handleSelectSidebarTab(item.id)}
+                onClick={() => handleSelectSidebarTab(item.id)}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium transition ${
                   isActive
                     ? "bg-indigo-600/20 text-white ring-1 ring-inset ring-indigo-500/40"
@@ -524,9 +577,9 @@ export function App() {
 
       {/* Main Content */}
       <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-        {activeRun ? (
+        {workspaceView === "dashboard" ? (
           <ResultsDashboard
-            run={activeRun}
+            run={activeRun ?? createEmptyRun(standaloneSerp)}
             serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}
             activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
             activeTab={activeTab}
@@ -536,14 +589,10 @@ export function App() {
             onUnauthorized={() => setAuthLocked(true)}
             onNewResearch={() => {
               setActiveRun(null);
-              setStandaloneAuditOpen(false);
+              setWorkspaceView("research_form");
               setErrorMessage(null);
             }}
           />
-        ) : standaloneAuditOpen ? (
-          <div className="mx-auto max-w-6xl">
-            <SeoAuditTab onUnauthorized={() => setAuthLocked(true)} />
-          </div>
         ) : (
           <ResearchForm
             providersStatus={providersStatus}
