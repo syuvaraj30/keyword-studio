@@ -118,6 +118,7 @@ export function App() {
   const [adCampaigns, setAdCampaigns] = useState<AdCampaignSummary[]>([]);
   const [activeAdCampaign, setActiveAdCampaign] = useState<AdCampaignWorkspace | null>(null);
   const [adsShowNewForm, setAdsShowNewForm] = useState(true);
+  const [isAdsBusy, setIsAdsBusy] = useState(false);
 
   const loadAdsData = useCallback(async () => {
     try {
@@ -574,6 +575,9 @@ export function App() {
             >
               <Search className="h-3.5 w-3.5" />
               <span>Keywords</span>
+              {isSubmitting && (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" title="Research running" />
+              )}
             </button>
             <button
               type="button"
@@ -589,6 +593,9 @@ export function App() {
             >
               <Megaphone className="h-3.5 w-3.5" />
               <span>Ads</span>
+              {isAdsBusy && (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" title="Ads generation running" />
+              )}
             </button>
           </div>
         </div>
@@ -757,14 +764,15 @@ export function App() {
         )}
       </aside>
 
-      {/* Main Content */}
+      {/* Main Content — keep both modules mounted so running jobs never vanish on switch */}
       <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-        {activeModule === "ads" ? (
+        <div className={activeModule === "ads" ? "block" : "hidden"}>
           <AdsWorkspace
             accountsStatus={adAccountsStatus}
             activeCampaign={activeAdCampaign}
             showNewForm={adsShowNewForm}
             onRefreshAccounts={loadAdsData}
+            onBusyChange={setIsAdsBusy}
             onCampaignLoaded={(camp) => {
               setActiveAdCampaign(camp);
               void loadAdsData();
@@ -776,31 +784,35 @@ export function App() {
             }}
             onUnauthorized={() => setAuthLocked(true)}
           />
-        ) : workspaceView === "dashboard" ? (
-          <ResultsDashboard
-            run={activeRun ?? createEmptyRun(standaloneSerp)}
-            serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}
-            activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
-            activeTab={activeTab}
-            onTabChange={setActiveTab}
-            onUpdateKeyword={handleUpdateKeyword}
-            onLookupSerp={handleLookupSerp}
-            onUnauthorized={() => setAuthLocked(true)}
-            onNewResearch={() => {
-              setActiveRun(null);
-              setWorkspaceView("research_form");
-              setErrorMessage(null);
-            }}
-          />
-        ) : (
-          <ResearchForm
-            providersStatus={providersStatus}
-            activeJob={activeJob}
-            isSubmitting={isSubmitting}
-            errorMessage={errorMessage}
-            onSubmit={handleSubmitResearch}
-          />
-        )}
+        </div>
+
+        <div className={activeModule === "keyword_research" ? "block" : "hidden"}>
+          {workspaceView === "dashboard" ? (
+            <ResultsDashboard
+              run={activeRun ?? createEmptyRun(standaloneSerp)}
+              serpConfigured={providersStatus?.serp?.verified_serp_available ?? false}
+              activeSerpProvider={providersStatus?.serp?.active_provider ?? "none"}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              onUpdateKeyword={handleUpdateKeyword}
+              onLookupSerp={handleLookupSerp}
+              onUnauthorized={() => setAuthLocked(true)}
+              onNewResearch={() => {
+                setActiveRun(null);
+                setWorkspaceView("research_form");
+                setErrorMessage(null);
+              }}
+            />
+          ) : (
+            <ResearchForm
+              providersStatus={providersStatus}
+              activeJob={activeJob}
+              isSubmitting={isSubmitting}
+              errorMessage={errorMessage}
+              onSubmit={handleSubmitResearch}
+            />
+          )}
+        </div>
       </main>
     </div>
   );

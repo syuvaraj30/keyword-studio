@@ -44,6 +44,7 @@ interface AdsWorkspaceProps {
   onRefreshAccounts: () => Promise<void>;
   onCampaignLoaded: (campaign: AdCampaignWorkspace) => void;
   onCampaignCreated: (campaign: AdCampaignWorkspace) => void;
+  onBusyChange?: (busy: boolean) => void;
   onUnauthorized: () => void;
 }
 
@@ -68,6 +69,7 @@ export function AdsWorkspace({
   onRefreshAccounts,
   onCampaignLoaded,
   onCampaignCreated,
+  onBusyChange,
   onUnauthorized,
 }: AdsWorkspaceProps) {
   const [accountsModalOpen, setAccountsModalOpen] = useState(false);
@@ -108,6 +110,10 @@ export function AdsWorkspace({
   const [manSpend, setManSpend] = useState(185);
   const [manConvs, setManConvs] = useState(14);
   const [manVal, setManVal] = useState(1400);
+
+  useEffect(() => {
+    onBusyChange?.(isAutomating || busyAction !== null);
+  }, [isAutomating, busyAction, onBusyChange]);
 
   useEffect(() => {
     if (activeCampaign) {

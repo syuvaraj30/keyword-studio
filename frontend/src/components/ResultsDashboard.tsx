@@ -312,13 +312,15 @@ export function ResultsDashboard({
         </button>
       </div>
 
+      <div className={activeTab === "audit" ? "block" : "hidden"}>
+        <SeoAuditTab run={run} onUnauthorized={onUnauthorized} />
+      </div>
+
       {activeTab === "backlinks" ? (
         <BacklinkEngineShell run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "website" ? (
         <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
-      ) : activeTab === "audit" ? (
-        <SeoAuditTab run={run} onUnauthorized={onUnauthorized} />
-      ) : activeTab === "report" ? (
+      ) : activeTab === "audit" ? null : activeTab === "report" ? (
         <DecisionReportTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "serp" ? (
         <SerpInsightsTab
