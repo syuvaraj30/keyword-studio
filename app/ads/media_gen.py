@@ -18,6 +18,92 @@ logger = logging.getLogger(__name__)
 
 ADS_MEDIA_DIR = BASE_DIR / "data" / "ads_media"
 
+UPLOAD_IMAGE_EXTS: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+UPLOAD_VIDEO_EXTS: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
+
+_MIME_TO_EXT: dict[str, str] = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+}
+
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+
+
+def save_uploaded_ad_media(
+    *,
+    campaign: AdCampaignWorkspace,
+    original_file_name: str,
+    content_type: str,
+    data: bytes,
+    concept_id: Optional[str] = None,
+    aspect_ratio: str = "1:1",
+) -> GeneratedAdAsset:
+    """Validate and store a user-uploaded ad image or video for a campaign."""
+    if not data:
+        raise ValueError("Uploaded file is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError("Uploaded file exceeds the 100 MB limit.")
+
+    safe_name = Path(original_file_name or "creative").name
+    ext = Path(safe_name).suffix.lower()
+    norm_ct = (content_type or "").split(";")[0].strip().lower()
+    if ext not in UPLOAD_IMAGE_EXTS and ext not in UPLOAD_VIDEO_EXTS:
+        ext = _MIME_TO_EXT.get(norm_ct, "")
+
+    if ext in UPLOAD_IMAGE_EXTS:
+        media_type = "image"
+        resolved_mime = UPLOAD_IMAGE_EXTS[ext]
+    elif ext in UPLOAD_VIDEO_EXTS:
+        media_type = "video"
+        resolved_mime = UPLOAD_VIDEO_EXTS[ext]
+    else:
+        raise ValueError(
+            "Unsupported media format. Upload PNG, JPG, WEBP images or MP4, MOV, WEBM videos."
+        )
+
+    out_dir = ADS_MEDIA_DIR / campaign.campaign_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    asset_id = str(uuid4())
+    stored_file_name = f"{asset_id}{ext}"
+    (out_dir / stored_file_name).write_bytes(data)
+
+    width, height = RATIO_DIMENSIONS.get(aspect_ratio, (1080, 1080))
+    clean_display = "".join(ch for ch in safe_name if ch.isalnum() or ch in (" ", ".", "_", "-"))[:80] or stored_file_name
+    fallback_concept = campaign.concepts[0].concept_id if campaign.concepts else ""
+
+    return GeneratedAdAsset(
+        asset_id=asset_id,
+        campaign_id=campaign.campaign_id,
+        concept_id=concept_id or fallback_concept,
+        media_type=media_type,  # type: ignore[arg-type]
+        aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
+        platform_target=campaign.request.platforms,
+        provider="user_upload",
+        model="uploaded-media",
+        mime_type=resolved_mime,
+        file_name=stored_file_name,
+        public_url=f"/api/v1/ads/media/{campaign.campaign_id}/{stored_file_name}",
+        width=width,
+        height=height,
+        is_fallback_preview=False,
+        status_note=f"Uploaded: {clean_display}",
+    )
+
 RATIO_DIMENSIONS: dict[str, tuple[int, int]] = {
     "1:1": (1080, 1080),
     "9:16": (1080, 1920),

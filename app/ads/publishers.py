@@ -178,7 +178,7 @@ async def publish_to_meta(
                 up = await http_client.post(
                     f"{META_GRAPH_BASE}/{act_id}/advideos",
                     data={"access_token": token, "title": concept.meta_headline},
-                    files={"source": (asset.file_name, media_path.read_bytes(), "video/mp4")},
+                    files={"source": (asset.file_name, media_path.read_bytes(), asset.mime_type or "video/mp4")},
                     timeout=45.0,
                 )
                 up_data = up.json()

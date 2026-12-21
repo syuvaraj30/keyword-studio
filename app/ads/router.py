@@ -8,13 +8,17 @@ import logging
 from typing import Optional
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 import httpx
 
 from app.ads.analytics import analyze_campaign_results
 from app.ads.analyzer import run_complete_ads_analysis
-from app.ads.media_gen import generate_ad_creatives, resolve_ads_media_file
+from app.ads.media_gen import (
+    generate_ad_creatives,
+    resolve_ads_media_file,
+    save_uploaded_ad_media,
+)
 from app.ads.models import (
     AdAccountsStatusResponse,
     AdAutomationRequest,
@@ -344,6 +348,41 @@ async def generate_campaign_media(
     return camp
 
 
+@ads_router.post("/campaigns/{campaign_id}/upload-media", response_model=AdCampaignWorkspace)
+async def upload_campaign_media(
+    campaign_id: UUID,
+    request: Request,
+    file_name: str = Query(default="creative.png", max_length=180),
+    concept_id: Optional[str] = Query(default=None),
+    aspect_ratio: str = Query(default="1:1"),
+    store: AdsStore = Depends(_get_ads_store),
+) -> AdCampaignWorkspace:
+    """Upload a custom image (PNG/JPG/WEBP) or video (MP4/MOV/WEBM) creative for a campaign."""
+    camp = await store.get_campaign(str(campaign_id))
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Ad campaign not found.")
+
+    raw_bytes = await request.body()
+    content_type = request.headers.get("content-type", "")
+    try:
+        uploaded_asset = save_uploaded_ad_media(
+            campaign=camp,
+            original_file_name=file_name,
+            content_type=content_type,
+            data=raw_bytes,
+            concept_id=concept_id,
+            aspect_ratio=aspect_ratio if aspect_ratio in ("1:1", "9:16", "16:9", "4:5") else "1:1",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    camp.assets = [uploaded_asset, *camp.assets]
+    if camp.stage == "analyzed":
+        camp.stage = "media_ready"
+    await store.save_campaign(camp)
+    return camp
+
+
 @ads_router.post("/campaigns/{campaign_id}/publish", response_model=AdCampaignWorkspace)
 async def publish_campaign_ads(
     campaign_id: UUID,
@@ -534,10 +573,14 @@ async def serve_ads_media_file(campaign_id: str, file_name: str) -> FileResponse
     path = resolve_ads_media_file(campaign_id, file_name)
     if path is None:
         raise HTTPException(status_code=404, detail="Ad media file not found.")
+    ext = path.suffix.lower()
     media_type = (
-        "video/mp4" if path.suffix == ".mp4"
-        else "image/svg+xml" if path.suffix == ".svg"
-        else "image/jpeg" if path.suffix in (".jpg", ".jpeg")
+        "video/mp4" if ext == ".mp4"
+        else "video/quicktime" if ext == ".mov"
+        else "video/webm" if ext == ".webm"
+        else "image/svg+xml" if ext == ".svg"
+        else "image/webp" if ext == ".webp"
+        else "image/jpeg" if ext in (".jpg", ".jpeg")
         else "image/png"
     )
     return FileResponse(str(path), media_type=media_type)

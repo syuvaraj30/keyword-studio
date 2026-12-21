@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,7 +16,9 @@ import {
   RefreshCw,
   Rocket,
   Sparkles,
+  Upload,
   Wand2,
+  X,
 } from "lucide-react";
 import {
   configureCampaignMonitoring,
@@ -30,6 +32,7 @@ import {
   runAllAdsMonitoring,
   startAdsAutomation,
   syncAnalyzeAdResults,
+  uploadAdCampaignMedia,
 } from "../../adsApi";
 import type {
   AdAccountsStatusResponse,
@@ -112,6 +115,12 @@ export function AdsWorkspace({
   const [autoGenerateMedia, setAutoGenerateMedia] = useState(true);
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishStatus, setPublishStatus] = useState<PublishStatusMode>("PAUSED");
+  const [stagedMediaFiles, setStagedMediaFiles] = useState<File[]>([]);
+  const stagedFilesRef = useRef<File[]>([]);
+
+  useEffect(() => {
+    stagedFilesRef.current = stagedMediaFiles;
+  }, [stagedMediaFiles]);
 
   const [activeJob, setActiveJob] = useState<AdsJobStatus | null>(null);
   const [isAutomating, setIsAutomating] = useState(false);
@@ -227,7 +236,23 @@ export function AdsWorkspace({
         const updated = await pollAdsJob(activeJob.job_id);
         setActiveJob(updated);
         if (updated.status === "completed" && updated.result) {
-          onCampaignCreated(updated.result);
+          let finalCampaign = updated.result;
+          const queuedUploads = stagedFilesRef.current;
+          if (queuedUploads.length > 0) {
+            for (const f of queuedUploads) {
+              try {
+                finalCampaign = await uploadAdCampaignMedia(finalCampaign.campaign_id, f);
+              } catch (upErr) {
+                setErrorMsg(
+                  upErr instanceof Error
+                    ? `Campaign created, but upload failed for ${f.name}: ${upErr.message}`
+                    : `Upload failed for ${f.name}`
+                );
+              }
+            }
+            setStagedMediaFiles([]);
+          }
+          onCampaignCreated(finalCampaign);
           setIsAutomating(false);
         } else if (updated.status === "failed") {
           setErrorMsg(updated.error || updated.message || "Ads automation failed");
@@ -306,6 +331,27 @@ export function AdsWorkspace({
       if (updated.assets[0]) setSelectedAssetId(updated.assets[0].asset_id);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed generating ad creative");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUploadCampaignMedia = async (files: FileList | null) => {
+    if (!activeCampaign || !files || files.length === 0) return;
+    setBusyAction("upload-media");
+    setErrorMsg(null);
+    try {
+      let latest = activeCampaign;
+      for (const file of Array.from(files)) {
+        latest = await uploadAdCampaignMedia(activeCampaign.campaign_id, file, {
+          conceptId: selectedConceptId || undefined,
+          aspectRatio: mediaAspect,
+        });
+      }
+      onCampaignLoaded(latest);
+      if (latest.assets[0]) setSelectedAssetId(latest.assets[0].asset_id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed uploading media file");
     } finally {
       setBusyAction(null);
     }
@@ -670,6 +716,68 @@ export function AdsWorkspace({
               />
             </div>
 
+            {/* Optional Custom Image / Video Upload */}
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-800">
+                    Upload Your Own Images &amp; Videos (Optional)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Supports PNG, JPG, WEBP images and MP4, MOV, WEBM videos — attached to the campaign for preview &amp; publishing.
+                  </div>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                  <Upload className="h-3.5 w-3.5 text-indigo-600" />
+                  Select Files
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm"
+                    onChange={(e) => {
+                      const picked = e.target.files ? Array.from(e.target.files) : [];
+                      if (picked.length > 0) {
+                        setStagedMediaFiles((prev) => [...prev, ...picked]);
+                      }
+                      e.target.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              {stagedMediaFiles.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {stagedMediaFiles.map((file, idx) => (
+                    <span
+                      key={`${file.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-800"
+                    >
+                      {file.type.startsWith("video/") ? (
+                        <Film className="h-3 w-3 text-indigo-600" />
+                      ) : (
+                        <ImageIcon className="h-3 w-3 text-emerald-600" />
+                      )}
+                      <span className="max-w-[180px] truncate">{file.name}</span>
+                      <span className="text-[10px] text-slate-400">
+                        {(file.size / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStagedMediaFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="ml-0.5 text-slate-400 hover:text-rose-600"
+                        title="Remove file"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
               <div className="flex flex-wrap items-center gap-4">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
@@ -835,6 +943,19 @@ export function AdsWorkspace({
                     <option value="ACTIVE">ACTIVE</option>
                   </select>
                 </div>
+                {activeCampaign.assets.length > 0 && (
+                  <select
+                    value={selectedAssetId}
+                    onChange={(e) => setSelectedAssetId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    {activeCampaign.assets.map((a) => (
+                      <option key={a.asset_id} value={a.asset_id}>
+                        {a.provider === "user_upload" ? "Uploaded" : "AI"} • {a.media_type.toUpperCase()} ({a.aspect_ratio}) — {a.status_note}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <button
                   type="button"
                   disabled={busyAction === "publish"}
@@ -877,16 +998,16 @@ export function AdsWorkspace({
             </section>
           </div>
 
-          {/* 2. Generated Image & Video Studio */}
+          {/* 2. Generated & Uploaded Image & Video Studio */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
                   <Wand2 className="h-4 w-4 text-indigo-600" />
-                  Generated Image &amp; Video Creatives
+                  Ad Creatives Studio (AI-Generated &amp; Uploaded Media)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Generate new creatives for any concept and select the asset to attach when publishing.
+                  Upload your own images or videos, generate new AI creatives, and click any asset to attach it when publishing.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -900,6 +1021,25 @@ export function AdsWorkspace({
                   <option value="16:9">16:9 Landscape</option>
                   <option value="4:5">4:5 Portrait</option>
                 </select>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100">
+                  {busyAction === "upload-media" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  Upload Image / Video
+                  <input
+                    type="file"
+                    multiple
+                    disabled={busyAction !== null}
+                    accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm"
+                    onChange={(e) => {
+                      void handleUploadCampaignMedia(e.target.files);
+                      e.target.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
                 <button
                   type="button"
                   disabled={busyAction !== null}
@@ -924,6 +1064,7 @@ export function AdsWorkspace({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {activeCampaign.assets.map((asset) => {
                 const isSel = selectedAssetId === asset.asset_id;
+                const isVideoFile = asset.media_type === "video" && !asset.is_fallback_preview;
                 return (
                   <div
                     key={asset.asset_id}
@@ -933,7 +1074,7 @@ export function AdsWorkspace({
                     }`}
                   >
                     <div className="aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
-                      {asset.mime_type === "video/mp4" ? (
+                      {isVideoFile ? (
                         <video src={getAdsMediaUrl(asset.public_url)} controls className="h-full w-full object-contain" />
                       ) : (
                         <img src={getAdsMediaUrl(asset.public_url)} alt={asset.file_name} className="h-full w-full object-contain" />
@@ -941,7 +1082,18 @@ export function AdsWorkspace({
                     </div>
                     <div className="p-3 text-xs">
                       <div className="flex items-center justify-between font-semibold text-slate-900">
-                        <span className="uppercase">{asset.media_type} • {asset.aspect_ratio}</span>
+                        <span className="inline-flex items-center gap-1.5 uppercase">
+                          {asset.media_type} • {asset.aspect_ratio}
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              asset.provider === "user_upload"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-indigo-50 text-indigo-700"
+                            }`}
+                          >
+                            {asset.provider === "user_upload" ? "Uploaded" : "AI"}
+                          </span>
+                        </span>
                         <a
                           href={getAdsMediaUrl(asset.public_url)}
                           download={asset.file_name}
@@ -951,8 +1103,8 @@ export function AdsWorkspace({
                           <Download className="h-3.5 w-3.5" /> Save
                         </a>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        {asset.model} • {asset.status_note}
+                      <p className="mt-1 truncate text-[11px] text-slate-500">
+                        {asset.status_note}
                       </p>
                     </div>
                   </div>

@@ -1,4 +1,4 @@
-import { apiJson, getStoredAccessKey } from "./api";
+import { apiJson, getStoredAccessKey, setStoredAccessKey, UnauthorizedError } from "./api";
 
 export function getAdsMediaUrl(publicUrl: string): string {
   const accessKey = getStoredAccessKey();
@@ -91,6 +91,48 @@ export function generateAdCampaignMedia(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function uploadAdCampaignMedia(
+  campaignId: string,
+  file: File,
+  options?: {
+    conceptId?: string;
+    aspectRatio?: "1:1" | "9:16" | "16:9" | "4:5";
+  }
+): Promise<AdCampaignWorkspace> {
+  const params = new URLSearchParams({ file_name: file.name || "creative" });
+  if (options?.conceptId) params.set("concept_id", options.conceptId);
+  if (options?.aspectRatio) params.set("aspect_ratio", options.aspectRatio);
+
+  const headers: Record<string, string> = {
+    "Content-Type": file.type || "application/octet-stream",
+  };
+  const accessKey = getStoredAccessKey();
+  if (accessKey) {
+    headers["X-App-Access-Key"] = accessKey;
+  }
+
+  const res = await fetch(`/api/v1/ads/campaigns/${campaignId}/upload-media?${params.toString()}`, {
+    method: "POST",
+    headers,
+    body: file,
+  });
+  if (res.status === 401) {
+    setStoredAccessKey("");
+    throw new UnauthorizedError();
+  }
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || body);
+    } catch {
+      detail = await res.text();
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<AdCampaignWorkspace>;
 }
 
 export function publishAdCampaign(

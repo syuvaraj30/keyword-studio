@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  AlertTriangle,
   Calendar,
   Code2,
   CreditCard,
@@ -257,16 +256,14 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
               <Globe className="h-4 w-4 text-indigo-600" />
-              Stage 2: Multi-Page Website Builder (`CUSTOM_BUILDER`)
+              Multi-Page Website Builder
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Builds a business-model tailored multi-page website using{" "}
+              Generate a conversion-focused, SEO-ready website structured around your{" "}
               <strong className="font-semibold text-slate-800">
                 {eligibleKeywords.length} selected keywords
-              </strong>{" "}
-              with trade-matched <code>taste-skill</code> visual design,{" "}
-              <code>marketingskills</code> CRO &amp; copywriting, and{" "}
-              <code>pagewell</code> SEO/GEO &amp; <code>llms.txt</code> standards.
+              </strong>
+              , business model, and customer inquiry tools.
             </p>
           </div>
           {savedWebsites.length > 0 && (
@@ -287,7 +284,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
         {/* Business Model Selector */}
         <div>
           <label className="mb-2 block text-xs font-semibold text-slate-700">
-            Customer Business Model
+            Business Model
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
@@ -347,8 +344,8 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               {businessModel === "ECOMMERCE"
-                ? "Product Categories (1 dedicated catalog page each)"
-                : "Core Services (1 dedicated SERVICE page each)"}
+                ? "Product Categories (one dedicated page per category)"
+                : "Core Services (one dedicated page per service)"}
             </label>
             <input
               type="text"
@@ -375,7 +372,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Business Description Grounding
+              Business Overview
             </label>
             <input
               type="text"
@@ -460,7 +457,7 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
         {/* Widgets Bar: WhatsApp, Calendly, Live Chat */}
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
           <div className="text-xs font-bold text-slate-800">
-            Conversion Widgets (WhatsApp, Calendly, Live Chat)
+            Lead &amp; Customer Support Widgets
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             {/* WhatsApp */}
@@ -559,16 +556,15 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
       {/* Generated Website Inspector & Live Preview */}
       {activeWebsite && (
         <div className="space-y-4">
-          {/* Published Info Bar */}
+          {/* Website Status & Actions Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">
             <div className="flex flex-wrap items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <span className="font-semibold">
-                {activeWebsite.status} • {activeWebsite.business_model || "INFORMATIONAL"} •{" "}
-                {activeWebsite.cms_type}
+                Website Ready • {activeWebsite.business_model === "ECOMMERCE" ? "Online Storefront" : "Informational Site"}
               </span>
               <span className="text-emerald-800">
-                • {activeWebsite.pages.length} validated pages • Model: {activeWebsite.llm_model}
+                • {activeWebsite.pages.length} Pages
               </span>
               {activeWebsite.design_theme && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-emerald-900">
@@ -598,14 +594,6 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
                 Privacy Policy <ExternalLink className="h-3 w-3" />
               </a>
               <a
-                href={`${activeWebsite.base_url}llms.txt`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-50"
-              >
-                llms.txt <ExternalLink className="h-3 w-3" />
-              </a>
-              <a
                 href={getWebsiteZipUrl(activeWebsite.website_id)}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
@@ -614,12 +602,12 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
             </div>
           </div>
 
-          {/* Sample Visuals Resolved */}
+          {/* Website Visual Media */}
           {activeWebsite.media_assets && activeWebsite.media_assets.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                 <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
-                Matched Website Images ({activeWebsite.media_assets.length})
+                Website Media Assets ({activeWebsite.media_assets.length})
               </div>
               <div className="flex gap-2.5 overflow-x-auto pb-1">
                 {activeWebsite.media_assets.map((m) => (
@@ -641,17 +629,6 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
             </div>
           )}
 
-          {activeWebsite.validation_warnings.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
-              <div className="mb-1 flex items-center gap-1.5 font-semibold">
-                <AlertTriangle className="h-3.5 w-3.5" /> Validation Notes
-              </div>
-              {activeWebsite.validation_warnings.map((w, i) => (
-                <p key={i}>{w}</p>
-              ))}
-            </div>
-          )}
-
           {/* Page Tabs + Preview Controls */}
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
@@ -661,7 +638,10 @@ export function WebsiteBuilderTab({ run, onUnauthorized }: WebsiteBuilderTabProp
                   const label =
                     p.page_type === "SERVICE" || p.page_type === "PRODUCT_CATEGORY"
                       ? p.service_name || p.slug
-                      : p.page_type.replace(/_/g, " ");
+                      : p.page_type
+                          .replace(/_/g, " ")
+                          .toLowerCase()
+                          .replace(/\b\w/g, (ch) => ch.toUpperCase());
                   return (
                     <button
                       key={p.page_id}
