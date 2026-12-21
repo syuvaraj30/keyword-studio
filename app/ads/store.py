@@ -244,12 +244,34 @@ class AdsStore:
                         published_platforms=[
                             r.platform for r in c.publish_receipts if r.status == "published"
                         ],
+                        monitoring_enabled=c.monitoring.enabled,
+                        monitoring_interval_minutes=c.monitoring.interval_minutes,
+                        last_checked_at=c.monitoring.last_checked_at,
+                        alerts_count=len(c.monitoring_alerts),
+                        meta_health_score=c.results_analysis.meta_health_score if c.results_analysis else None,
+                        google_health_score=c.results_analysis.google_health_score if c.results_analysis else None,
                         updated_at=c.updated_at,
                     )
                 )
             except Exception:
                 continue
         return summaries
+
+    async def list_campaigns_full(self, limit: int = 50) -> list[AdCampaignWorkspace]:
+        async with aiosqlite.connect(self.db_path) as db:
+            await ensure_ads_tables(db)
+            async with db.execute(
+                "SELECT output_json FROM ads_campaigns ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ) as cursor:
+                rows = await cursor.fetchall()
+        out: list[AdCampaignWorkspace] = []
+        for (raw_json,) in rows:
+            try:
+                out.append(AdCampaignWorkspace.model_validate_json(raw_json))
+            except Exception:
+                continue
+        return out
 
     async def delete_campaign(self, campaign_id: str) -> bool:
         async with aiosqlite.connect(self.db_path) as db:

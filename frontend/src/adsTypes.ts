@@ -172,6 +172,44 @@ export interface AdsResultsAnalysis {
   optimizations: AdsOptimizationAction[];
 }
 
+export interface AdsMonitoringConfig {
+  enabled: boolean;
+  interval_minutes: number;
+  last_checked_at: string | null;
+  next_check_at: string | null;
+  last_status: string;
+  checks_completed: number;
+}
+
+export interface AdsMonitoringAlert {
+  alert_id: string;
+  campaign_id: string;
+  business_name: string;
+  platform: "meta" | "google" | "cross_platform";
+  severity: "Critical" | "Warning" | "Info";
+  category: "Delivery" | "Creative Fatigue" | "Efficiency" | "Tracking" | "Pacing";
+  title: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface AdsMonitoringHistoryPoint {
+  timestamp: string;
+  meta_spend: number;
+  meta_clicks: number;
+  meta_impressions: number;
+  meta_conversions: number;
+  meta_ctr_pct: number;
+  google_spend: number;
+  google_clicks: number;
+  google_impressions: number;
+  google_conversions: number;
+  google_ctr_pct: number;
+  meta_health_score: number | null;
+  google_health_score: number | null;
+  trigger: "scheduled" | "manual" | "automation";
+}
+
 export interface AdCampaignWorkspace {
   campaign_id: string;
   created_at: string;
@@ -184,6 +222,9 @@ export interface AdCampaignWorkspace {
   assets: GeneratedAdAsset[];
   publish_receipts: PlatformPublishReceipt[];
   results_analysis: AdsResultsAnalysis | null;
+  monitoring?: AdsMonitoringConfig;
+  monitoring_history?: AdsMonitoringHistoryPoint[];
+  monitoring_alerts?: AdsMonitoringAlert[];
   llm_model: string | null;
 }
 
@@ -197,7 +238,38 @@ export interface AdCampaignSummary {
   currency: string;
   assets_count: number;
   published_platforms: string[];
+  monitoring_enabled?: boolean;
+  monitoring_interval_minutes?: number;
+  last_checked_at?: string | null;
+  alerts_count?: number;
+  meta_health_score?: number | null;
+  google_health_score?: number | null;
   updated_at: string;
+}
+
+export interface AdsPortfolioOverview {
+  total_campaigns: number;
+  published_campaigns: number;
+  active_monitors: number;
+  total_creatives: number;
+  meta_spend_7d: number;
+  meta_clicks_7d: number;
+  meta_conversions_7d: number;
+  google_spend_7d: number;
+  google_clicks_7d: number;
+  google_conversions_7d: number;
+  avg_meta_health: number | null;
+  avg_google_health: number | null;
+  alerts: AdsMonitoringAlert[];
+  campaigns: AdCampaignSummary[];
+  recent_timeline: Array<{
+    timestamp: string;
+    campaign_id: string;
+    business_name: string;
+    event: string;
+    status: string;
+  }>;
+  scheduler_interval_seconds: number;
 }
 
 export interface AdsJobStatus {

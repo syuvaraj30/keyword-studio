@@ -14,6 +14,7 @@ import type {
   AdMediaPreference,
   AdPlatform,
   AdsJobStatus,
+  AdsPortfolioOverview,
   ConnectedAdAccountPublic,
   PublishStatusMode,
 } from "./adsTypes";
@@ -132,5 +133,29 @@ export function syncAnalyzeAdResults(
   return apiJson<AdCampaignWorkspace>(`/api/v1/ads/campaigns/${campaignId}/analyze-results`, {
     method: "POST",
     body: manual ? JSON.stringify(manual) : undefined,
+  });
+}
+
+export function fetchAdsPortfolioOverview(): Promise<AdsPortfolioOverview> {
+  return apiJson<AdsPortfolioOverview>("/api/v1/ads/overview");
+}
+
+export function runAllAdsMonitoring(): Promise<AdsPortfolioOverview> {
+  return apiJson<AdsPortfolioOverview>("/api/v1/ads/monitor/run-all", {
+    method: "POST",
+  });
+}
+
+export function configureCampaignMonitoring(
+  campaignId: string,
+  payload: {
+    enabled: boolean;
+    interval_minutes: number;
+    run_now?: boolean;
+  }
+): Promise<AdCampaignWorkspace> {
+  return apiJson<AdCampaignWorkspace>(`/api/v1/ads/campaigns/${campaignId}/monitoring`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

@@ -117,7 +117,7 @@ export function App() {
   const [adAccountsStatus, setAdAccountsStatus] = useState<AdAccountsStatusResponse | null>(null);
   const [adCampaigns, setAdCampaigns] = useState<AdCampaignSummary[]>([]);
   const [activeAdCampaign, setActiveAdCampaign] = useState<AdCampaignWorkspace | null>(null);
-  const [adsShowNewForm, setAdsShowNewForm] = useState(true);
+  const [adsShowNewForm, setAdsShowNewForm] = useState(false);
   const [isAdsBusy, setIsAdsBusy] = useState(false);
 
   const loadAdsData = useCallback(async () => {
@@ -773,6 +773,9 @@ export function App() {
             showNewForm={adsShowNewForm}
             onRefreshAccounts={loadAdsData}
             onBusyChange={setIsAdsBusy}
+            onSelectCampaign={(id) => void handleSelectAdCampaign(id)}
+            onRequestNewCampaign={() => setAdsShowNewForm(true)}
+            onDismissNewForm={() => setAdsShowNewForm(false)}
             onCampaignLoaded={(camp) => {
               setActiveAdCampaign(camp);
               void loadAdsData();

@@ -55,6 +55,7 @@ from app.providers.serp import (
     SerperSerpProvider,
     SerpInsightsProvider,
 )
+from app.ads.monitoring import ads_monitoring_loop
 from app.ads.router import ads_router
 from app.decision_report import build_decision_report
 from app.seo_audit.router import seo_audit_router
@@ -111,9 +112,11 @@ async def lifespan(app: FastAPI):
     app.state.db_store = db_store
     app.state.jobs = {}
     app.state.tasks = set()
+    monitor_task = asyncio.create_task(ads_monitoring_loop(app))
     try:
         yield
     finally:
+        monitor_task.cancel()
         for task in list(app.state.tasks):
             task.cancel()
         await http_client.aclose()

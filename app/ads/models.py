@@ -229,6 +229,56 @@ class AdsResultsAnalysis(BaseModel):
     optimizations: list[AdsOptimizationAction] = Field(default_factory=list)
 
 
+class AdsMonitoringConfig(BaseModel):
+    """Regular background monitoring schedule per campaign."""
+
+    enabled: bool = True
+    interval_minutes: int = Field(default=60, ge=5, le=10080)
+    last_checked_at: Optional[str] = None
+    next_check_at: Optional[str] = None
+    last_status: str = "Scheduled"
+    checks_completed: int = 0
+
+
+class AdsMonitoringAlert(BaseModel):
+    """Anomaly, fatigue, delivery, or tracking alert raised during regular monitoring."""
+
+    alert_id: str = Field(default_factory=lambda: str(uuid4())[:10])
+    campaign_id: str
+    business_name: str
+    platform: Literal["meta", "google", "cross_platform"]
+    severity: Literal["Critical", "Warning", "Info"]
+    category: Literal["Delivery", "Creative Fatigue", "Efficiency", "Tracking", "Pacing"]
+    title: str
+    detail: str
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class AdsMonitoringHistoryPoint(BaseModel):
+    """Time-series snapshot captured during scheduled or manual monitoring checks."""
+
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    meta_spend: float = 0.0
+    meta_clicks: int = 0
+    meta_impressions: int = 0
+    meta_conversions: float = 0.0
+    meta_ctr_pct: float = 0.0
+    google_spend: float = 0.0
+    google_clicks: int = 0
+    google_impressions: int = 0
+    google_conversions: float = 0.0
+    google_ctr_pct: float = 0.0
+    meta_health_score: Optional[int] = None
+    google_health_score: Optional[int] = None
+    trigger: Literal["scheduled", "manual", "automation"] = "scheduled"
+
+
+class AdsMonitoringUpdateRequest(BaseModel):
+    enabled: bool
+    interval_minutes: int = Field(default=60, ge=5, le=10080)
+    run_now: bool = False
+
+
 class AdCampaignWorkspace(BaseModel):
     campaign_id: str = Field(default_factory=lambda: str(uuid4()))
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
@@ -241,7 +291,31 @@ class AdCampaignWorkspace(BaseModel):
     assets: list[GeneratedAdAsset] = Field(default_factory=list)
     publish_receipts: list[PlatformPublishReceipt] = Field(default_factory=list)
     results_analysis: Optional[AdsResultsAnalysis] = None
+    monitoring: AdsMonitoringConfig = Field(default_factory=AdsMonitoringConfig)
+    monitoring_history: list[AdsMonitoringHistoryPoint] = Field(default_factory=list)
+    monitoring_alerts: list[AdsMonitoringAlert] = Field(default_factory=list)
     llm_model: Optional[str] = None
+
+
+class AdsPortfolioOverview(BaseModel):
+    """Unified overview across all Ads campaigns, creatives, accounts, and scheduled monitoring."""
+
+    total_campaigns: int = 0
+    published_campaigns: int = 0
+    active_monitors: int = 0
+    total_creatives: int = 0
+    meta_spend_7d: float = 0.0
+    meta_clicks_7d: int = 0
+    meta_conversions_7d: float = 0.0
+    google_spend_7d: float = 0.0
+    google_clicks_7d: int = 0
+    google_conversions_7d: float = 0.0
+    avg_meta_health: Optional[int] = None
+    avg_google_health: Optional[int] = None
+    alerts: list[AdsMonitoringAlert] = Field(default_factory=list)
+    campaigns: list["AdCampaignSummary"] = Field(default_factory=list)
+    recent_timeline: list[dict[str, str]] = Field(default_factory=list)
+    scheduler_interval_seconds: int = 60
 
 
 class AdCampaignSummary(BaseModel):
@@ -254,6 +328,12 @@ class AdCampaignSummary(BaseModel):
     currency: str
     assets_count: int
     published_platforms: list[str] = Field(default_factory=list)
+    monitoring_enabled: bool = True
+    monitoring_interval_minutes: int = 60
+    last_checked_at: Optional[str] = None
+    alerts_count: int = 0
+    meta_health_score: Optional[int] = None
+    google_health_score: Optional[int] = None
     updated_at: str
 
 

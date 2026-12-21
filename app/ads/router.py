@@ -21,6 +21,8 @@ from app.ads.models import (
     AdCampaignSummary,
     AdCampaignWorkspace,
     AdsJobStatus,
+    AdsMonitoringUpdateRequest,
+    AdsPortfolioOverview,
     ConnectedAdAccountPublic,
     GenerateMediaRequest,
     GoogleAccountConnectRequest,
@@ -28,6 +30,11 @@ from app.ads.models import (
     MetaAccountConnectRequest,
     PlatformPerformanceSnapshot,
     PublishCampaignRequest,
+)
+from app.ads.monitoring import (
+    build_portfolio_overview,
+    execute_campaign_monitoring_check,
+    run_due_monitoring_sweep,
 )
 from app.ads.publishers import (
     pause_remote_campaign,
@@ -233,18 +240,14 @@ async def start_ads_automation_job(
                     workspace.stage = "published"
 
             _update("analyzing_results", 90, "Running claude-ads readiness & results diagnostics...")
-            meta_creds = await store.get_account_credentials("meta")
-            google_creds = await store.get_account_credentials("google")
-            workspace.results_analysis = await analyze_campaign_results(
+            await store.save_campaign(workspace)
+            workspace = await execute_campaign_monitoring_check(
                 campaign=workspace,
-                meta_creds=meta_creds,
-                google_creds=google_creds,
-                manual_snapshots=None,
+                store=store,
                 settings=settings,
                 http_client=http_client,
+                trigger="automation",
             )
-
-            await store.save_campaign(workspace)
             job.status = "completed"
             job.stage = "completed"
             job.progress = 100
@@ -437,6 +440,53 @@ async def pause_published_campaign(
     return camp
 
 
+@ads_router.get("/overview", response_model=AdsPortfolioOverview)
+async def get_ads_portfolio_overview(
+    store: AdsStore = Depends(_get_ads_store),
+) -> AdsPortfolioOverview:
+    return await build_portfolio_overview(store)
+
+
+@ads_router.post("/monitor/run-all", response_model=AdsPortfolioOverview)
+async def run_all_ads_monitoring(
+    settings: Settings = Depends(_get_settings),
+    store: AdsStore = Depends(_get_ads_store),
+    http_client: httpx.AsyncClient = Depends(_get_http),
+) -> AdsPortfolioOverview:
+    await run_due_monitoring_sweep(
+        store=store,
+        settings=settings,
+        http_client=http_client,
+        force_all=True,
+    )
+    return await build_portfolio_overview(store)
+
+
+@ads_router.post("/campaigns/{campaign_id}/monitoring", response_model=AdCampaignWorkspace)
+async def configure_campaign_monitoring(
+    campaign_id: UUID,
+    payload: AdsMonitoringUpdateRequest,
+    settings: Settings = Depends(_get_settings),
+    store: AdsStore = Depends(_get_ads_store),
+    http_client: httpx.AsyncClient = Depends(_get_http),
+) -> AdCampaignWorkspace:
+    camp = await store.get_campaign(str(campaign_id))
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Ad campaign not found.")
+    camp.monitoring.enabled = payload.enabled
+    camp.monitoring.interval_minutes = payload.interval_minutes
+    if payload.run_now:
+        return await execute_campaign_monitoring_check(
+            campaign=camp,
+            store=store,
+            settings=settings,
+            http_client=http_client,
+            trigger="manual",
+        )
+    await store.save_campaign(camp)
+    return camp
+
+
 @ads_router.post("/campaigns/{campaign_id}/analyze-results", response_model=AdCampaignWorkspace)
 async def sync_and_analyze_results(
     campaign_id: UUID,
@@ -469,19 +519,14 @@ async def sync_and_analyze_results(
         )
         existing_snaps = [s for s in existing_snaps if s.platform != manual.platform] + [snap]
 
-    meta_creds = await store.get_account_credentials("meta")
-    google_creds = await store.get_account_credentials("google")
-    camp.results_analysis = await analyze_campaign_results(
+    return await execute_campaign_monitoring_check(
         campaign=camp,
-        meta_creds=meta_creds,
-        google_creds=google_creds,
-        manual_snapshots=existing_snaps,
+        store=store,
         settings=settings,
         http_client=http_client,
+        trigger="manual",
+        manual_snapshots=existing_snaps,
     )
-    camp.stage = "results_analyzed"
-    await store.save_campaign(camp)
-    return camp
 
 
 @ads_router.get("/media/{campaign_id}/{file_name}", include_in_schema=False)
