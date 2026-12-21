@@ -516,8 +516,8 @@ export function App() {
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight">GrowthOS Studio</h1>
-              <p className="text-xs text-slate-400">Protected AI marketing workspace</p>
+              <h1 className="text-base font-bold tracking-tight">AI Powered Digital Marketing</h1>
+              <p className="text-xs text-slate-400">Protected workspace</p>
             </div>
           </div>
 
@@ -566,7 +566,7 @@ export function App() {
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
               <Sparkles className="h-3.5 w-3.5" />
             </div>
-            <span className="text-sm font-bold tracking-tight">Keyword Studio</span>
+            <span className="truncate text-sm font-bold tracking-tight">AI Powered Digital Marketing</span>
           </div>
         </div>
         <button
@@ -575,6 +575,8 @@ export function App() {
             if (activeModule === "ads") {
               setAdsShowNewForm(true);
               setActiveAdCampaign(null);
+            } else if (activeModule === "marketing") {
+              setMarketingShowNewForm(true);
             } else {
               setActiveRun(null);
               setWorkspaceView("research_form");
@@ -609,8 +611,8 @@ export function App() {
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-sm font-bold tracking-tight">GrowthOS Studio</div>
-              <div className="text-[11px] text-slate-400">AI Marketing Suite</div>
+              <div className="text-sm font-bold tracking-tight">AI Powered Digital Marketing</div>
+              <div className="text-[11px] text-slate-400">All-in-One Marketing Suite</div>
             </div>
           </div>
           <button
