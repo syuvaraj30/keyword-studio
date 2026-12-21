@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
+  ClipboardCheck,
   Database,
   History,
   Lock,
@@ -35,6 +36,7 @@ import type {
 } from "./types";
 import { ResearchForm } from "./components/ResearchForm";
 import { ResultsDashboard } from "./components/ResultsDashboard";
+import { SeoAuditTab } from "./components/SeoAuditTab";
 
 export function App() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -49,6 +51,7 @@ export function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [standaloneAuditOpen, setStandaloneAuditOpen] = useState(false);
 
   const loadSidebarData = useCallback(async () => {
     try {
@@ -147,6 +150,7 @@ export function App() {
   const handleSelectSavedRun = async (runId: string) => {
     setErrorMessage(null);
     setSidebarOpen(false);
+    setStandaloneAuditOpen(false);
     try {
       const detail = await fetchRunDetail(runId);
       setActiveRun(detail);
@@ -343,6 +347,7 @@ export function App() {
           type="button"
           onClick={() => {
             setActiveRun(null);
+            setStandaloneAuditOpen(false);
             setErrorMessage(null);
             setSidebarOpen(false);
           }}
@@ -387,11 +392,12 @@ export function App() {
           </button>
         </div>
 
-        <div className="p-4">
+        <div className="space-y-2 p-4">
           <button
             type="button"
             onClick={() => {
               setActiveRun(null);
+              setStandaloneAuditOpen(false);
               setErrorMessage(null);
               setSidebarOpen(false);
             }}
@@ -399,6 +405,23 @@ export function App() {
           >
             <Plus className="h-4 w-4" />
             New Keyword Research
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveRun(null);
+              setStandaloneAuditOpen(true);
+              setErrorMessage(null);
+              setSidebarOpen(false);
+            }}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+              standaloneAuditOpen && !activeRun
+                ? "border-indigo-500 bg-indigo-950/60 text-white"
+                : "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
+            }`}
+          >
+            <ClipboardCheck className="h-4 w-4 text-indigo-400" />
+            SEO Audit
           </button>
         </div>
 
@@ -501,9 +524,14 @@ export function App() {
             onUnauthorized={() => setAuthLocked(true)}
             onNewResearch={() => {
               setActiveRun(null);
+              setStandaloneAuditOpen(false);
               setErrorMessage(null);
             }}
           />
+        ) : standaloneAuditOpen ? (
+          <div className="mx-auto max-w-6xl">
+            <SeoAuditTab onUnauthorized={() => setAuthLocked(true)} />
+          </div>
         ) : (
           <ResearchForm
             providersStatus={providersStatus}

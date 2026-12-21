@@ -36,7 +36,7 @@ export class UnauthorizedError extends Error {
   }
 }
 
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const accessKey = getStoredAccessKey();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

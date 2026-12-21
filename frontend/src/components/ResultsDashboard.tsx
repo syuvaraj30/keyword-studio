@@ -19,6 +19,7 @@ import { KeywordDrawer } from "./KeywordDrawer";
 import { SerpInsightsTab } from "./SerpInsightsTab";
 import { WebsiteBuilderTab } from "./WebsiteBuilderTab";
 import { DecisionReportTab } from "./DecisionReportTab";
+import { SeoAuditTab } from "./SeoAuditTab";
 import { BacklinkEngineShell } from "./stage3/BacklinkEngineShell";
 
 interface ResultsDashboardProps {
@@ -67,7 +68,7 @@ export function ResultsDashboard({
   onUnauthorized,
   onNewResearch,
 }: ResultsDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "website" | "backlinks">("keywords");
+  const [activeTab, setActiveTab] = useState<"keywords" | "serp" | "report" | "audit" | "website" | "backlinks">("keywords");
   const [selectedCluster, setSelectedCluster] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [intentFilter, setIntentFilter] = useState<string>("ALL");
@@ -253,6 +254,18 @@ export function ResultsDashboard({
 
         <button
           type="button"
+          onClick={() => setActiveTab("audit")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            activeTab === "audit"
+              ? "bg-indigo-700 text-white shadow-xs"
+              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <span>SEO Audit</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("website")}
           className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             activeTab === "website"
@@ -280,6 +293,8 @@ export function ResultsDashboard({
         <BacklinkEngineShell run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "website" ? (
         <WebsiteBuilderTab run={run} onUnauthorized={onUnauthorized} />
+      ) : activeTab === "audit" ? (
+        <SeoAuditTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "report" ? (
         <DecisionReportTab run={run} onUnauthorized={onUnauthorized} />
       ) : activeTab === "serp" ? (

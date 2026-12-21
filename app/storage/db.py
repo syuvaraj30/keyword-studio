@@ -102,9 +102,11 @@ class DatabaseStore:
                 )
                 """
             )
+            from app.seo_audit.store import ensure_seo_audit_table
             from app.seo_outreach.store import ensure_stage3_tables
 
             await ensure_stage3_tables(db)
+            await ensure_seo_audit_table(db)
             await db.commit()
 
     @staticmethod
