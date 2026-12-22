@@ -7,11 +7,15 @@ import {
   Compass,
   Copy,
   Download,
+  ExternalLink,
   FileText,
+  Globe,
   Layers,
   Loader2,
+  Megaphone,
   Play,
   RefreshCw,
+  Rocket,
   Search,
   Sparkles,
   Target,
@@ -19,10 +23,12 @@ import {
   Wand2,
 } from "lucide-react";
 import {
+  applyInternetIntelToContext,
   createMarketingWorkspace,
   generateMarketingPlan,
   getMarketingPlaybookExportUrl,
   runMarketingCouncil,
+  runMarketingInternetIntel,
   runMarketingSkill,
   updateMarketingContext,
   updateMarketingTaskStatus,
@@ -47,6 +53,8 @@ interface MarketingWorkspaceViewProps {
   onWorkspaceLoaded: (ws: MarketingWorkspace) => void;
   onWorkspaceCreated: (ws: MarketingWorkspace) => void;
   onRequestNew: () => void;
+  onLaunchAds?: (ctx: ProductMarketingContext) => void;
+  onJumpToKeywords?: () => void;
   onBusyChange?: (busy: boolean) => void;
   onUnauthorized: () => void;
 }
@@ -72,7 +80,7 @@ const QUICK_LAUNCH_SLUGS = [
   "conversion-tracking",
 ];
 
-type WorkspaceTab = "strategy" | "skills" | "council" | "context" | "deliverables";
+type WorkspaceTab = "strategy" | "intel" | "skills" | "council" | "context" | "deliverables";
 
 export function MarketingWorkspaceView({
   skills,
@@ -83,6 +91,8 @@ export function MarketingWorkspaceView({
   onWorkspaceLoaded,
   onWorkspaceCreated,
   onRequestNew,
+  onLaunchAds,
+  onJumpToKeywords,
   onBusyChange,
   onUnauthorized,
 }: MarketingWorkspaceViewProps) {
@@ -106,6 +116,14 @@ export function MarketingWorkspaceView({
   const [primaryGoal, setPrimaryGoal] = useState("Build repeatable pipeline & revenue from scratch");
   const [linkedRunId, setLinkedRunId] = useState("");
   const [linkedCampaignId, setLinkedCampaignId] = useState("");
+  const [competitorUrlsText, setCompetitorUrlsText] = useState("");
+  const [analyzeInternetOnCreate, setAnalyzeInternetOnCreate] = useState(true);
+
+  // Live Internet Intel tab controls
+  const [intelCompUrlsText, setIntelCompUrlsText] = useState("");
+  const [intelFocus, setIntelFocus] = useState(
+    "Analyze competitor positioning, pricing offers, live buyer queries, and AI search (GEO) gaps"
+  );
 
   // Strategy tab controls
   const [stageFilter, setStageFilter] = useState<string>("All");
@@ -131,6 +149,7 @@ export function MarketingWorkspaceView({
 
   useEffect(() => {
     setDraftCtx(activeWorkspace?.context ?? null);
+    setIntelCompUrlsText((activeWorkspace?.context.competitor_urls ?? []).join(", "));
     if (activeWorkspace?.deliverables[0]) {
       setSelectedDeliverableId(activeWorkspace.deliverables[0].deliverable_id);
     } else {
@@ -211,6 +230,12 @@ export function MarketingWorkspaceView({
     setBusyAction("create");
     setErrorMsg(null);
     try {
+      const parsedCompetitors = competitorUrlsText
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 4);
+
       const ws = await createMarketingWorkspace({
         business_name: businessName.trim(),
         website_url: websiteUrl.trim(),
@@ -226,6 +251,8 @@ export function MarketingWorkspaceView({
         primary_goal: primaryGoal.trim(),
         linked_run_id: linkedRunId || undefined,
         linked_campaign_id: linkedCampaignId || undefined,
+        competitor_urls: parsedCompetitors,
+        analyze_internet: analyzeInternetOnCreate,
         auto_generate_plan: true,
       });
       onWorkspaceCreated(ws);
@@ -316,6 +343,43 @@ export function MarketingWorkspaceView({
       onWorkspaceLoaded(updated);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed updating brand context");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRunLiveInternetIntel = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (!activeWorkspace) return;
+    setBusyAction("intel");
+    setErrorMsg(null);
+    try {
+      const urls = intelCompUrlsText
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 4);
+      const updated = await runMarketingInternetIntel(activeWorkspace.workspace_id, {
+        competitor_urls: urls,
+        research_focus: intelFocus.trim(),
+      });
+      onWorkspaceLoaded(updated);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed analyzing live internet market data");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApplyIntel = async () => {
+    if (!activeWorkspace) return;
+    setBusyAction("apply-intel");
+    setErrorMsg(null);
+    try {
+      const updated = await applyInternetIntelToContext(activeWorkspace.workspace_id);
+      onWorkspaceLoaded(updated);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed applying internet insights to brand context");
     } finally {
       setBusyAction(null);
     }
@@ -491,6 +555,33 @@ export function MarketingWorkspaceView({
             </div>
           </div>
 
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Competitor URLs to Analyze Live (Optional, comma-separated)
+              </label>
+              <input
+                type="text"
+                value={competitorUrlsText}
+                onChange={(e) => setCompetitorUrlsText(e.target.value)}
+                placeholder="https://competitor1.com, https://competitor2.com"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-indigo-950">
+                <input
+                  type="checkbox"
+                  checked={analyzeInternetOnCreate}
+                  onChange={(e) => setAnalyzeInternetOnCreate(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                <Globe className="h-3.5 w-3.5 text-indigo-600" />
+                Analyze Live Internet, Competitors &amp; Search Demand
+              </label>
+            </div>
+          </div>
+
           {/* Optional Cross-Module Grounding */}
           {(savedRuns.length > 0 || adCampaigns.length > 0) && (
             <div className="grid gap-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 sm:grid-cols-2">
@@ -587,12 +678,22 @@ export function MarketingWorkspaceView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onLaunchAds && (
+              <button
+                type="button"
+                onClick={() => onLaunchAds(activeWorkspace.context)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                Launch Paid Ads
+              </button>
+            )}
             <button
               type="button"
               onClick={onRequestNew}
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              + New Marketing Plan
+              + New Plan
             </button>
             <a
               href={getMarketingPlaybookExportUrl(activeWorkspace.workspace_id)}
@@ -609,7 +710,8 @@ export function MarketingWorkspaceView({
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                { id: "strategy", label: "Strategy & AARRR", icon: Compass },
+                { id: "strategy", label: "Strategy & Overview", icon: Compass },
+                { id: "intel", label: `Live Internet Intel (${activeWorkspace.internet_intel?.competitors.length ?? 0})`, icon: Globe },
                 { id: "skills", label: `All ${skills.length || 53} Skills Studio`, icon: Wand2 },
                 { id: "council", label: `AI Council (${activeWorkspace.council_sessions.length})`, icon: Users },
                 { id: "context", label: "Brand Positioning", icon: Target },
@@ -652,9 +754,74 @@ export function MarketingWorkspaceView({
         </div>
       )}
 
-      {/* TAB 1: STRATEGY & AARRR ROADMAP */}
+      {/* TAB 1: STRATEGY & BUSINESS OVERVIEW */}
       {tab === "strategy" && (
         <div className="space-y-6">
+          {/* Unified Cross-Module Business Suite Pulse */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setTab("intel")}
+              className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-300"
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                <span>Live Internet Intel</span>
+                <Globe className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-lg font-bold text-slate-900">
+                {activeWorkspace.internet_intel
+                  ? `${activeWorkspace.internet_intel.competitors.length} Competitors • ${activeWorkspace.internet_intel.live_demand_signals.length} Signals`
+                  : "Not Scanned Yet"}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500">Click to scan live competitors &amp; market</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onJumpToKeywords?.()}
+              className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-300"
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                <span>SEO &amp; Web Research</span>
+                <Search className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-lg font-bold text-slate-900">
+                {savedRuns.length} Saved Run(s)
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500">Keywords, SEO Audit, Website Builder &amp; Backlinks</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onLaunchAds?.(activeWorkspace.context)}
+              className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-300"
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-blue-700">
+                <span>Paid Ads Engine</span>
+                <Megaphone className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-lg font-bold text-slate-900">
+                {adCampaigns.length} Campaign(s)
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500">Click to launch Meta &amp; Google Ads from Brand</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("skills")}
+              className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-300"
+            >
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <span>Marketing Playbooks</span>
+                <Wand2 className="h-3.5 w-3.5" />
+              </div>
+              <div className="mt-1 text-lg font-bold text-slate-900">
+                {activeWorkspace.deliverables.length} Generated
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500">{skills.length || 53} specialist skills available</div>
+            </button>
+          </div>
+
           {activeWorkspace.plan && (
             <>
               <div className="grid gap-4 lg:grid-cols-12">
@@ -828,6 +995,187 @@ export function MarketingWorkspaceView({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB 1B: LIVE INTERNET & COMPETITOR INTELLIGENCE */}
+      {tab === "intel" && (
+        <div className="space-y-5">
+          <form onSubmit={handleRunLiveInternetIntel} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <Globe className="h-4 w-4 text-indigo-600" />
+                  Live Internet, Competitor &amp; AI Visibility Analyzer
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Crawls your site &amp; competitor landing pages live, pulls real-time Google Autocomplete buyer demand, and runs live Google Search grounding.
+                </p>
+              </div>
+              {activeWorkspace.internet_intel && (
+                <button
+                  type="button"
+                  disabled={busyAction === "apply-intel"}
+                  onClick={() => void handleApplyIntel()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {busyAction === "apply-intel" ? "Applying..." : "Apply Insights to Brand Context"}
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Competitor URLs (up to 4, comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={intelCompUrlsText}
+                  onChange={(e) => setIntelCompUrlsText(e.target.value)}
+                  placeholder="https://competitor1.com, https://competitor2.com"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Market Research Focus
+                </label>
+                <input
+                  type="text"
+                  value={intelFocus}
+                  onChange={(e) => setIntelFocus(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busyAction === "intel"}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {busyAction === "intel" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                {busyAction === "intel" ? "Scanning Live Web..." : "Analyze Live Internet Now"}
+              </button>
+            </div>
+          </form>
+
+          {activeWorkspace.internet_intel && (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-indigo-950">Live Web Synthesis</span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+                    Mode: {activeWorkspace.internet_intel.data_mode}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-slate-800">{activeWorkspace.internet_intel.summary}</p>
+              </div>
+
+              {/* Competitors Matrix */}
+              <div className="grid gap-4 md:grid-cols-2">
+                {activeWorkspace.internet_intel.competitors.map((comp, idx) => (
+                  <div key={idx} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs text-xs space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">{comp.name}</div>
+                        {comp.url && (
+                          <a
+                            href={comp.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:underline"
+                          >
+                            {comp.url} <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                          comp.verified_from_crawl
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {comp.verified_from_crawl ? "Live Crawled" : "Web Grounded"}
+                      </span>
+                    </div>
+                    <p className="text-slate-700">
+                      <strong>Positioning:</strong> {comp.observed_positioning}
+                    </p>
+                    <p className="text-slate-700">
+                      <strong>Pricing / Offer Cues:</strong> {comp.pricing_or_offer_cues}
+                    </p>
+                    {comp.key_gaps_we_can_win.length > 0 && (
+                      <div className="rounded-lg bg-slate-50 p-2.5">
+                        <div className="font-semibold text-slate-800">How You Win:</div>
+                        <ul className="mt-1 space-y-0.5 text-[11px] text-slate-700">
+                          {comp.key_gaps_we_can_win.map((g, gi) => (
+                            <li key={gi}>• {g}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSkillSlug("competitors");
+                          setSkillGoal(`Write a fair comparison page: ${activeWorkspace.context.business_name} vs ${comp.name}`);
+                          setTab("skills");
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Write Comparison Page
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSkillSlug("sales-enablement");
+                          setSkillGoal(`Create sales battle card to beat ${comp.name}`);
+                          setTab("skills");
+                        }}
+                        className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                      >
+                        Build Battle Card
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Demand Signals + GEO + Opportunities */}
+              <div className="grid gap-4 lg:grid-cols-3 text-xs">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <h3 className="font-bold text-slate-900">Live Buyer Search Signals</h3>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {activeWorkspace.internet_intel.live_demand_signals.map((sig, i) => (
+                      <span key={i} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] text-slate-800">
+                        {sig}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <h3 className="font-bold text-slate-900">AI Search (GEO) Visibility</h3>
+                  <p className="mt-2 text-slate-700">{activeWorkspace.internet_intel.ai_search_geo_snapshot}</p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <h3 className="font-bold text-slate-900">Winning Market Opportunities</h3>
+                  <ul className="mt-2 space-y-1 text-slate-700">
+                    {activeWorkspace.internet_intel.winning_opportunities.map((op, i) => (
+                      <li key={i}>• {op}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -26,10 +26,12 @@ from app.marketing.models import (
     MarketingWorkspaceSummary,
     ProductMarketingContext,
     RunCouncilRequest,
+    RunInternetIntelRequest,
     RunSkillRequest,
     UpdateTaskStatusRequest,
 )
 from app.marketing.store import MarketingStore
+from app.marketing.web_intel import run_live_internet_intelligence
 from app.storage.db import DatabaseStore
 
 marketing_router = APIRouter(prefix="/api/v1/marketing", tags=["AI Marketing OS"])
@@ -211,6 +213,55 @@ async def update_marketing_task_status(
             break
     if not found:
         raise HTTPException(status_code=404, detail="Funnel task not found.")
+    await store.save_workspace(ws)
+    return ws
+
+
+@marketing_router.post("/workspaces/{workspace_id}/internet-intel", response_model=MarketingWorkspace)
+async def run_marketing_internet_intel(
+    workspace_id: UUID,
+    payload: Optional[RunInternetIntelRequest] = None,
+    settings: Settings = Depends(_get_settings),
+    store: MarketingStore = Depends(_get_marketing_store),
+    http_client: httpx.AsyncClient = Depends(_get_http),
+) -> MarketingWorkspace:
+    ws = await store.get_workspace(str(workspace_id))
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Marketing workspace not found.")
+
+    comp_urls = (payload.competitor_urls if payload and payload.competitor_urls else ws.context.competitor_urls)
+    if payload and payload.competitor_urls:
+        ws.context.competitor_urls = payload.competitor_urls
+    intel = await run_live_internet_intelligence(
+        context=ws.context,
+        competitor_urls=comp_urls,
+        research_focus=payload.research_focus if payload else "",
+        settings=settings,
+        http_client=http_client,
+    )
+    ws.internet_intel = intel
+    await store.save_workspace(ws)
+    return ws
+
+
+@marketing_router.post("/workspaces/{workspace_id}/apply-intel", response_model=MarketingWorkspace)
+async def apply_internet_intel_to_context(
+    workspace_id: UUID,
+    store: MarketingStore = Depends(_get_marketing_store),
+) -> MarketingWorkspace:
+    ws = await store.get_workspace(str(workspace_id))
+    if ws is None:
+        raise HTTPException(status_code=404, detail="Marketing workspace not found.")
+    if ws.internet_intel is None:
+        raise HTTPException(status_code=400, detail="Run Live Internet Intelligence first.")
+    ii = ws.internet_intel
+    if ii.competitors:
+        ws.context.competitor_alternatives = [
+            f"{c.name} ({c.url})" if c.url else c.name for c in ii.competitors
+        ]
+    if ii.winning_opportunities:
+        merged_diff = list(dict.fromkeys([*ws.context.unique_differentiators, *ii.winning_opportunities[:3]]))
+        ws.context.unique_differentiators = merged_diff[:6]
     await store.save_workspace(ws)
     return ws
 

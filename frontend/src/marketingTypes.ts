@@ -45,7 +45,31 @@ export interface ProductMarketingContext {
   proof_points: string[];
   offer_and_pricing: string;
   brand_voice: string;
+  competitor_urls?: string[];
   goals_90_day: string[];
+}
+
+export interface LiveCompetitorProfile {
+  name: string;
+  url: string;
+  observed_positioning: string;
+  pricing_or_offer_cues: string;
+  key_gaps_we_can_win: string[];
+  verified_from_crawl: boolean;
+}
+
+export interface InternetIntelReport {
+  analyzed_at: string;
+  research_focus: string;
+  summary: string;
+  own_site_audit: Record<string, string>;
+  competitors: LiveCompetitorProfile[];
+  live_demand_signals: string[];
+  ai_search_geo_snapshot: string;
+  winning_opportunities: string[];
+  sources_checked: string[];
+  data_mode: string;
+  llm_model: string | null;
 }
 
 export interface AarrrActionItem {
@@ -110,6 +134,7 @@ export interface MarketingWorkspace {
   council_sessions: MarketingCouncilReport[];
   deliverables: MarketingDeliverable[];
   funnel_tasks: AarrrActionItem[];
+  internet_intel?: InternetIntelReport | null;
   llm_model: string | null;
 }
 
@@ -122,6 +147,7 @@ export interface MarketingWorkspaceSummary {
   tasks_done: number;
   tasks_total: number;
   has_plan: boolean;
+  internet_analyzed?: boolean;
   updated_at: string;
 }
 
@@ -140,5 +166,7 @@ export interface CreateMarketingWorkspaceRequest {
   primary_goal: string;
   linked_run_id?: string;
   linked_campaign_id?: string;
+  competitor_urls?: string[];
+  analyze_internet?: boolean;
   auto_generate_plan: boolean;
 }

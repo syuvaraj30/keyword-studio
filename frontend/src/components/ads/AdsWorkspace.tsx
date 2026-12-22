@@ -50,10 +50,23 @@ import {
   CampaignMonitoringPanel,
 } from "./AdsInteractiveDashboard";
 
+interface AdsPrefillBrief {
+  business_name: string;
+  website_url: string;
+  offer_summary: string;
+  industry: string;
+  target_region: string;
+  target_audience: string;
+  daily_budget: number;
+  currency: string;
+  key: number;
+}
+
 interface AdsWorkspaceProps {
   accountsStatus: AdAccountsStatusResponse | null;
   activeCampaign: AdCampaignWorkspace | null;
   showNewForm: boolean;
+  prefillBrief?: AdsPrefillBrief | null;
   onRefreshAccounts: () => Promise<void>;
   onCampaignLoaded: (campaign: AdCampaignWorkspace) => void;
   onCampaignCreated: (campaign: AdCampaignWorkspace) => void;
@@ -82,6 +95,7 @@ export function AdsWorkspace({
   accountsStatus,
   activeCampaign,
   showNewForm,
+  prefillBrief,
   onRefreshAccounts,
   onCampaignLoaded,
   onCampaignCreated,
@@ -121,6 +135,21 @@ export function AdsWorkspace({
   useEffect(() => {
     stagedFilesRef.current = stagedMediaFiles;
   }, [stagedMediaFiles]);
+
+  useEffect(() => {
+    if (!prefillBrief) return;
+    setBusinessName(prefillBrief.business_name || "");
+    setWebsiteUrl(prefillBrief.website_url || "");
+    setOfferSummary(prefillBrief.offer_summary || "");
+    if (INDUSTRIES.includes(prefillBrief.industry)) {
+      setIndustry(prefillBrief.industry);
+    }
+    if (prefillBrief.target_region) setTargetRegion(prefillBrief.target_region);
+    if (prefillBrief.target_audience) setTargetAudience(prefillBrief.target_audience);
+    if (prefillBrief.daily_budget > 0) setDailyBudget(prefillBrief.daily_budget);
+    if (prefillBrief.currency) setCurrency(prefillBrief.currency);
+    setAdsView("new");
+  }, [prefillBrief?.key]);
 
   const [activeJob, setActiveJob] = useState<AdsJobStatus | null>(null);
   const [isAutomating, setIsAutomating] = useState(false);

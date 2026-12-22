@@ -98,3 +98,25 @@ export function getMarketingPlaybookExportUrl(workspaceId: string): string {
   const base = `/api/v1/marketing/workspaces/${workspaceId}/export`;
   return key ? `${base}?access_key=${encodeURIComponent(key)}` : base;
 }
+
+export function runMarketingInternetIntel(
+  workspaceId: string,
+  payload: { competitor_urls?: string[]; research_focus?: string }
+): Promise<MarketingWorkspace> {
+  return apiJson<MarketingWorkspace>(
+    `/api/v1/marketing/workspaces/${workspaceId}/internet-intel`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function applyInternetIntelToContext(
+  workspaceId: string
+): Promise<MarketingWorkspace> {
+  return apiJson<MarketingWorkspace>(
+    `/api/v1/marketing/workspaces/${workspaceId}/apply-intel`,
+    { method: "POST" }
+  );
+}

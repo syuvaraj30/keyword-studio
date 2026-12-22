@@ -267,6 +267,7 @@ async def build_marketing_workspace(
         proof_points=(linked_campaign.brand_dna.proof_points if linked_campaign else ["Verified customer results"]),
         offer_and_pricing=request.offer_and_pricing.strip() or "Clear starter engagement / core offer with guarantee.",
         brand_voice="Direct, helpful, concrete, credible. No empty superlatives or AI filler.",
+        competitor_urls=request.competitor_urls,
         goals_90_day=[
             "Ship clean positioning, core landing page, and validated tracking",
             "Establish repeatable weekly Acquisition + Conversion experiments",
@@ -331,6 +332,22 @@ async def build_marketing_workspace(
         funnel_tasks=_default_aarrr_tasks(ctx),
         llm_model=llm_model,
     )
+
+    if request.analyze_internet:
+        from app.marketing.web_intel import run_live_internet_intelligence
+
+        intel = await run_live_internet_intelligence(
+            context=ctx,
+            competitor_urls=request.competitor_urls,
+            research_focus=request.primary_goal,
+            settings=settings,
+            http_client=http_client,
+        )
+        ws.internet_intel = intel
+        if intel.competitors:
+            ws.context.competitor_alternatives = [
+                f"{c.name} ({c.url})" if c.url else c.name for c in intel.competitors
+            ]
 
     if request.auto_generate_plan:
         ws = await generate_aarrr_marketing_plan(
@@ -574,6 +591,9 @@ async def execute_marketing_skill(
             "SKILL_INSTRUCTIONS": entry.get("framework", ""),
             "SKILL_SECTIONS": entry.get("sections", []),
             "BUSINESS_CONTEXT": ctx.model_dump(),
+            "LIVE_INTERNET_INTEL": (
+                workspace.internet_intel.model_dump() if workspace.internet_intel else None
+            ),
             "USER_GOAL": goal,
             "EXTRA_CONTEXT": extra_context.strip(),
         }
@@ -662,6 +682,27 @@ def export_workspace_markdown(ws: MarketingWorkspace) -> str:
                 f"- [{mark}] **[{t.funnel_stage}] {t.title}** (`{t.skill_slug}` • {t.channel} • {t.impact} impact)"
             )
         lines.append("")
+
+    if ws.internet_intel:
+        ii = ws.internet_intel
+        lines.extend(
+            [
+                "## Live Internet & Competitor Intelligence",
+                f"- **Data Mode:** {ii.data_mode}",
+                f"- **Summary:** {ii.summary}",
+                f"- **AI Search (GEO) Visibility:** {ii.ai_search_geo_snapshot}",
+                "",
+                "### Analyzed Competitors",
+                *[
+                    f"- **{c.name}** ({c.url}): {c.observed_positioning} | Pricing cues: {c.pricing_or_offer_cues}"
+                    for c in ii.competitors
+                ],
+                "",
+                "### Live Buyer Search Signals",
+                *[f"- {sig}" for sig in ii.live_demand_signals],
+                "",
+            ]
+        )
 
     if ws.council_sessions:
         lines.extend(["## 4. AI Marketing Council Sessions", ""])

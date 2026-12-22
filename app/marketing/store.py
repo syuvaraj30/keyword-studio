@@ -101,6 +101,7 @@ class MarketingStore:
                     tasks_done=tasks_done,
                     tasks_total=len(ws.funnel_tasks),
                     has_plan=ws.plan is not None,
+                    internet_analyzed=ws.internet_intel is not None,
                     updated_at=ws.updated_at,
                 )
             )

@@ -61,7 +61,31 @@ class ProductMarketingContext(BaseModel):
     proof_points: list[str] = Field(default_factory=list)
     offer_and_pricing: str = ""
     brand_voice: str = "Clear, credible, direct, zero fluff"
+    competitor_urls: list[str] = Field(default_factory=list)
     goals_90_day: list[str] = Field(default_factory=list)
+
+
+class LiveCompetitorProfile(BaseModel):
+    name: str
+    url: str = ""
+    observed_positioning: str = ""
+    pricing_or_offer_cues: str = ""
+    key_gaps_we_can_win: list[str] = Field(default_factory=list)
+    verified_from_crawl: bool = False
+
+
+class InternetIntelReport(BaseModel):
+    analyzed_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    research_focus: str = ""
+    summary: str = ""
+    own_site_audit: dict[str, str] = Field(default_factory=dict)
+    competitors: list[LiveCompetitorProfile] = Field(default_factory=list)
+    live_demand_signals: list[str] = Field(default_factory=list)
+    ai_search_geo_snapshot: str = ""
+    winning_opportunities: list[str] = Field(default_factory=list)
+    sources_checked: list[str] = Field(default_factory=list)
+    data_mode: str = "crawled_sites_and_autocomplete"
+    llm_model: Optional[str] = None
 
 
 class AarrrActionItem(BaseModel):
@@ -126,6 +150,7 @@ class MarketingWorkspace(BaseModel):
     council_sessions: list[MarketingCouncilReport] = Field(default_factory=list)
     deliverables: list[MarketingDeliverable] = Field(default_factory=list)
     funnel_tasks: list[AarrrActionItem] = Field(default_factory=list)
+    internet_intel: Optional[InternetIntelReport] = None
     llm_model: Optional[str] = None
 
 
@@ -138,6 +163,7 @@ class MarketingWorkspaceSummary(BaseModel):
     tasks_done: int = 0
     tasks_total: int = 0
     has_plan: bool = False
+    internet_analyzed: bool = False
     updated_at: str
 
 
@@ -156,7 +182,14 @@ class CreateMarketingWorkspaceRequest(BaseModel):
     primary_goal: str = Field(default="Build pipeline & revenue from scratch", max_length=240)
     linked_run_id: Optional[str] = None
     linked_campaign_id: Optional[str] = None
+    competitor_urls: list[str] = Field(default_factory=list)
+    analyze_internet: bool = True
     auto_generate_plan: bool = True
+
+
+class RunInternetIntelRequest(BaseModel):
+    competitor_urls: list[str] = Field(default_factory=list)
+    research_focus: str = Field(default="", max_length=600)
 
 
 class GeneratePlanRequest(BaseModel):

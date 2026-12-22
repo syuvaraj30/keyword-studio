@@ -137,6 +137,17 @@ export function App() {
   const [activeMarketingWorkspace, setActiveMarketingWorkspace] = useState<MarketingWorkspace | null>(null);
   const [marketingShowNewForm, setMarketingShowNewForm] = useState(true);
   const [isMarketingBusy, setIsMarketingBusy] = useState(false);
+  const [adsPrefillBrief, setAdsPrefillBrief] = useState<{
+    business_name: string;
+    website_url: string;
+    offer_summary: string;
+    industry: string;
+    target_region: string;
+    target_audience: string;
+    daily_budget: number;
+    currency: string;
+    key: number;
+  } | null>(null);
 
   const loadMarketingData = useCallback(async () => {
     try {
@@ -925,6 +936,22 @@ export function App() {
             adCampaigns={adCampaigns}
             onBusyChange={setIsMarketingBusy}
             onRequestNew={() => setMarketingShowNewForm(true)}
+            onJumpToKeywords={() => setActiveModule("keyword_research")}
+            onLaunchAds={(ctx) => {
+              setAdsPrefillBrief({
+                business_name: ctx.business_name,
+                website_url: ctx.website_url,
+                offer_summary: `${ctx.product_overview} Offer: ${ctx.offer_and_pricing}`.slice(0, 1200),
+                industry: ctx.business_model === "B2B Agency / Services" ? "Agency" : ctx.business_model === "Info Product / Course" ? "Info Products" : ctx.business_model,
+                target_region: ctx.target_market || "United States",
+                target_audience: ctx.ideal_customer_profile || "Decision makers & active buyers",
+                daily_budget: Math.max(10, Math.round((ctx.monthly_budget || 1500) / 30)),
+                currency: ctx.currency || "USD",
+                key: Date.now(),
+              });
+              setAdsShowNewForm(true);
+              setActiveModule("ads");
+            }}
             onWorkspaceLoaded={(ws) => {
               setActiveMarketingWorkspace(ws);
               void loadMarketingData();
@@ -943,6 +970,7 @@ export function App() {
             accountsStatus={adAccountsStatus}
             activeCampaign={activeAdCampaign}
             showNewForm={adsShowNewForm}
+            prefillBrief={adsPrefillBrief}
             onRefreshAccounts={loadAdsData}
             onBusyChange={setIsAdsBusy}
             onSelectCampaign={(id) => void handleSelectAdCampaign(id)}
