@@ -187,6 +187,12 @@ export function simulateAdLeads(payload: AdLeadSimulationRequest): Promise<AdLea
   });
 }
 
+export function getAdsCampaignExcelExportUrl(campaignId: string): string {
+  const accessKey = getStoredAccessKey();
+  const base = `/api/v1/ads/campaigns/${campaignId}/export-excel`;
+  return accessKey ? `${base}?access_key=${encodeURIComponent(accessKey)}` : base;
+}
+
 export function fetchAdsPortfolioOverview(): Promise<AdsPortfolioOverview> {
   return apiJson<AdsPortfolioOverview>("/api/v1/ads/overview");
 }

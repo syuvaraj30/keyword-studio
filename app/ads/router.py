@@ -9,7 +9,7 @@ from typing import Optional
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 import httpx
 
 from app.ads.analytics import analyze_campaign_results
@@ -53,6 +53,7 @@ from app.ads.publishers import (
 from app.ads.store import AdsStore
 from app.config import Settings
 from app.storage.db import DatabaseStore
+from app.storage.export_excel import export_ads_campaign_excel
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +309,22 @@ async def get_ad_campaign(
     if camp is None:
         raise HTTPException(status_code=404, detail="Ad campaign not found.")
     return camp
+
+
+@ads_router.get("/campaigns/{campaign_id}/export-excel")
+async def export_ad_campaign_excel_report(
+    campaign_id: UUID,
+    store: AdsStore = Depends(_get_ads_store),
+) -> Response:
+    camp = await store.get_campaign(str(campaign_id))
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Ad campaign not found.")
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in camp.request.business_name.lower())[:40] or "ads"
+    return Response(
+        content=export_ads_campaign_excel(camp),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_ads_forecast_report.xlsx"'},
+    )
 
 
 @ads_router.delete("/campaigns/{campaign_id}")

@@ -70,6 +70,9 @@ from app.seo_outreach.service import (
     verify_published_backlink,
 )
 from app.storage.db import DatabaseStore
+from app.storage.export_excel import (
+    export_research_excel,
+)
 from app.storage.export import (
     export_decision_report_csv,
     export_decision_report_html,
@@ -659,16 +662,27 @@ async def compute_inline_decision_report(run: KeywordSearchOutput):
     return build_decision_report(run)
 
 
+_XLSX_MEDIA_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+
 @app.get("/api/v1/research/runs/{run_id}/export-report")
 async def export_run_decision_report(
     run_id: UUID,
-    format: Literal["csv", "html"] = Query(default="csv"),
+    format: Literal["csv", "html", "xlsx"] = Query(default="csv"),
     db_store: DatabaseStore = Depends(get_db_store),
 ) -> Response:
     run = await db_store.get_run(str(run_id))
     if run is None:
         raise HTTPException(status_code=404, detail="Research run not found.")
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    if format == "xlsx":
+        return Response(
+            content=export_research_excel(run),
+            media_type=_XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_growth_report.xlsx"'},
+        )
     if format == "html":
         return Response(
             content=export_decision_report_html(run),
@@ -685,7 +699,7 @@ async def export_run_decision_report(
 @app.get("/api/v1/research/runs/{run_id}/export")
 async def export_research_run(
     run_id: UUID,
-    format: Literal["csv", "json"] = Query(default="csv"),
+    format: Literal["csv", "json", "xlsx"] = Query(default="csv"),
     db_store: DatabaseStore = Depends(get_db_store),
 ) -> Response:
     run = await db_store.get_run(str(run_id))
@@ -693,6 +707,12 @@ async def export_research_run(
         raise HTTPException(status_code=404, detail="Research run not found.")
 
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    if format == "xlsx":
+        return Response(
+            content=export_research_excel(run),
+            media_type=_XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="{safe_name}_growth_report.xlsx"'},
+        )
     if format == "json":
         return Response(
             content=export_run_json(run),

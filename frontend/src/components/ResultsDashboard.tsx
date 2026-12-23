@@ -3,6 +3,7 @@ import {
   ArrowUpDown,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Filter,
   Layers,
   Search,
@@ -187,11 +188,18 @@ export function ResultsDashboard({
           {!isEmptyRun && (
             <>
               <a
+                href={getExportUrl(run.metadata.run_id, "xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Excel Report (.xlsx)
+              </a>
+              <a
                 href={getExportUrl(run.metadata.run_id, "csv")}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export CSV
+                CSV
               </a>
               <a
                 href={getExportUrl(run.metadata.run_id, "json")}

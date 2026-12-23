@@ -5,6 +5,7 @@ import {
   BarChart3,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Film,
   Image as ImageIcon,
   KeyRound,
@@ -25,6 +26,7 @@ import {
   fetchAdsPortfolioOverview,
   generateAdCampaignMedia,
   getAdCampaignDetail,
+  getAdsCampaignExcelExportUrl,
   getAdsMediaUrl,
   pauseAdCampaignPlatform,
   pollAdsJob,
@@ -890,7 +892,14 @@ export function AdsWorkspace({
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={getAdsCampaignExcelExportUrl(activeCampaign.campaign_id)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white shadow-xs hover:bg-emerald-700"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Excel Report (.xlsx)
+                </a>
                 {[
                   { label: "1. Analysis", done: true },
                   { label: "2. Creatives", done: activeCampaign.assets.length > 0 },
