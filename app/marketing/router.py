@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 import httpx
 
 from app.ads.store import AdsStore
@@ -33,6 +33,8 @@ from app.marketing.models import (
 from app.marketing.store import MarketingStore
 from app.marketing.web_intel import run_live_internet_intelligence
 from app.storage.db import DatabaseStore
+from app.storage.export_excel import export_marketing_excel
+from app.storage.export_pdf import export_marketing_pdf
 
 marketing_router = APIRouter(prefix="/api/v1/marketing", tags=["AI Marketing OS"])
 
@@ -269,11 +271,27 @@ async def apply_internet_intel_to_context(
 @marketing_router.get("/workspaces/{workspace_id}/export")
 async def export_marketing_playbook(
     workspace_id: UUID,
+    format: Literal["pdf", "xlsx", "md"] = Query(default="md"),
     store: MarketingStore = Depends(_get_marketing_store),
 ) -> Response:
     ws = await store.get_workspace(str(workspace_id))
     if ws is None:
         raise HTTPException(status_code=404, detail="Marketing workspace not found.")
+    safe_biz = "_".join(
+        "".join(c if c.isalnum() or c in "-_ " else " " for c in ws.context.business_name).split()
+    )[:50] or "Business_Growth"
+    if format == "pdf":
+        return Response(
+            content=export_marketing_pdf(ws),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Plan.pdf"'},
+        )
+    if format == "xlsx":
+        return Response(
+            content=export_marketing_excel(ws),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Plan.xlsx"'},
+        )
     md = export_workspace_markdown(ws)
     safe_slug = "".join(c.lower() if c.isalnum() else "-" for c in ws.context.business_name).strip("-") or "playbook"
     return Response(

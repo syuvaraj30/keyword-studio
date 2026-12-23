@@ -24,6 +24,7 @@ from reportlab.platypus import (
 )
 
 from app.decision_report import build_decision_report
+from app.marketing.models import MarketingWorkspace
 from app.models import KeywordSearchOutput, RecommendedChannel, SearchIntent
 from app.seo_audit.models import SeoAuditResult
 from app.seo_audit.report_export import (
@@ -681,6 +682,184 @@ def export_seo_audit_pdf(
 
 
 # ---------------------------------------------------------------------------
+# 3. Growth (Marketing OS) Visual PDF Report
+# ---------------------------------------------------------------------------
+
+_FUNNEL_PLAIN: dict[str, str] = {
+    "Acquisition": "Attracting Visitors",
+    "Activation": "First Impression & Trial",
+    "Retention": "Keeping Customers",
+    "Referral": "Word of Mouth",
+    "Revenue": "Turning Leads into Sales",
+}
+
+
+def export_marketing_pdf(ws: MarketingWorkspace) -> bytes:
+    """Generate a clear, business-tailored Growth Plan PDF report."""
+    buf = io.BytesIO()
+    styles = _make_styles()
+    biz = ws.context.business_name or "Your Business"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    cur = "INR " if ws.context.currency.upper() == "INR" else f"{ws.context.currency.upper()} "
+    budget_str = f"{cur}{ws.context.monthly_budget:,.0f}/mo"
+
+    tasks_done = sum(1 for t in ws.funnel_tasks if t.status == "done")
+    tasks_total = len(ws.funnel_tasks)
+    comp_count = len(ws.internet_intel.competitors) if ws.internet_intel else 0
+
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=38,
+        title=f"{biz} - Growth & Marketing Plan",
+    )
+
+    story = [
+        _hero_banner_flowable(
+            business_name=biz,
+            title="Business Growth & Marketing Plan",
+            subtitle=f"{ws.context.business_model}  |  Market: {ws.context.target_market}  |  {today}",
+            intro=f"A clear, step-by-step growth roadmap for {biz}: positioning, channels, 90-day priorities, and action checklist.",
+        ),
+        Spacer(1, 12),
+        _kpi_row_table(
+            [
+                ("Monthly Budget", budget_str, ws.context.team_size),
+                ("Action Tasks", f"{tasks_done}/{tasks_total}", "Completed vs planned"),
+                ("Competitors Checked", f"{comp_count}", "Live market intel"),
+                ("Playbooks Ready", f"{len(ws.deliverables)}", "Generated assets"),
+            ],
+            styles,
+        ),
+        Spacer(1, 10),
+        Paragraph(f"Executive Summary for {biz}", styles["h2"]),
+    ]
+
+    summary_rows = []
+    if ws.context.positioning_statement:
+        summary_rows.append([Paragraph(f"<b>Your Clear Positioning:</b> {_safe_text(ws.context.positioning_statement)}", styles["body"])])
+    if ws.plan and ws.plan.executive_summary:
+        summary_rows.append([Paragraph(f"<b>Growth Focus:</b> {_safe_text(ws.plan.executive_summary)}", styles["body"])])
+    if ws.context.ideal_customer_profile:
+        summary_rows.append([Paragraph(f"<b>Ideal Customers:</b> {_safe_text(ws.context.ideal_customer_profile)}", styles["body"])])
+    if not summary_rows:
+        summary_rows.append([Paragraph(f"<b>Primary Goal:</b> {_safe_text(ws.context.primary_goal)}", styles["body"])])
+
+    sum_tbl = Table(summary_rows, colWidths=[_CONTENT_W])
+    sum_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), _SLATE_50),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, _SLATE_200),
+                ("BOX", (0, 0), (-1, -1), 0.75, _SLATE_200),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ]
+        )
+    )
+    story.append(sum_tbl)
+
+    # Funnel Stage Task Chart
+    if ws.funnel_tasks:
+        stage_counts = Counter(t.funnel_stage for t in ws.funnel_tasks)
+        max_cnt = max(stage_counts.values(), default=1)
+        chart_items = [
+            (_FUNNEL_PLAIN.get(st, st), round((stage_counts.get(st, 0) / max_cnt) * 100))
+            for st in ("Acquisition", "Activation", "Retention", "Referral", "Revenue")
+            if stage_counts.get(st, 0) > 0
+        ]
+        if chart_items:
+            story.append(
+                KeepTogether(
+                    [
+                        Spacer(1, 8),
+                        Paragraph("Where Your Growth Actions Focus", styles["h2"]),
+                        Paragraph("Relative distribution of your action items across the 5 customer journey stages.", styles["lead"]),
+                        _horizontal_bars_drawing(chart_items, target_line=None),
+                    ]
+                )
+            )
+
+    # 90-Day Sprints & Budget Split
+    if ws.plan and (ws.plan.ninety_day_sprints or ws.plan.budget_allocation):
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("90-Day Roadmap & Budget Guide", styles["h2"]))
+        if ws.plan.ninety_day_sprints:
+            for sp in ws.plan.ninety_day_sprints[:5]:
+                story.append(Paragraph(f"- {_safe_text(sp)}", styles["small"]))
+                story.append(Spacer(1, 2))
+        if ws.plan.budget_allocation:
+            story.append(Spacer(1, 4))
+            for ba in ws.plan.budget_allocation[:5]:
+                story.append(Paragraph(f"<b>Budget Tip:</b> {_safe_text(ba)}", styles["small"]))
+                story.append(Spacer(1, 2))
+
+    # Action Checklist Table
+    if ws.funnel_tasks:
+        story.append(PageBreak())
+        story.append(Paragraph(f"Step-by-Step Growth Checklist for {biz}", styles["h2"]))
+        story.append(
+            Paragraph("Start with High Impact actions first and mark each one complete in your dashboard.", styles["lead"])
+        )
+        t_rows = [
+            [
+                Paragraph("#", styles["th"]),
+                Paragraph("Customer Stage", styles["th"]),
+                Paragraph("Action Item", styles["th"]),
+                Paragraph("Channel", styles["th"]),
+                Paragraph("Status", styles["th"]),
+            ]
+        ]
+        for idx, t in enumerate(ws.funnel_tasks[:25], start=1):
+            st_lbl = "Done" if t.status == "done" else "In Progress" if t.status == "in_progress" else "To Do"
+            detail_line = f"<br/><font color='#64748B'>{_safe_text(t.detail[:140])}</font>" if t.detail else ""
+            t_rows.append(
+                [
+                    Paragraph(f"<b>{idx}</b>", styles["small"]),
+                    Paragraph(_safe_text(_FUNNEL_PLAIN.get(t.funnel_stage, t.funnel_stage)), styles["small"]),
+                    Paragraph(f"<b>{_safe_text(t.title)}</b>{detail_line}", styles["small"]),
+                    Paragraph(_safe_text(t.channel), styles["small"]),
+                    Paragraph(f"<b>{st_lbl}</b>", styles["small"]),
+                ]
+            )
+        t_tbl = Table(t_rows, colWidths=[24, 105, _CONTENT_W - 264, 75, 60], repeatRows=1)
+        t_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), _NAVY),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, _SLATE_50]),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.5, _SLATE_200),
+                    ("BOX", (0, 0), (-1, -1), 0.75, _SLATE_200),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        story.append(t_tbl)
+
+    # Competitor Snapshot
+    if ws.internet_intel and ws.internet_intel.competitors:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph("Competitor Gaps You Can Win", styles["h2"]))
+        for comp in ws.internet_intel.competitors[:5]:
+            gaps = "; ".join(comp.key_gaps_we_can_win[:2]) if comp.key_gaps_we_can_win else comp.observed_positioning
+            story.append(Paragraph(f"<b>- {_safe_text(comp.name)}:</b> {_safe_text(gaps)}", styles["small"]))
+            story.append(Spacer(1, 3))
+
+    footer_cb = _footer_canvas_fn(biz)
+    doc.build(story, onFirstPage=footer_cb, onLaterPages=footer_cb)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
 # 2. Keyword & Growth Strategy Visual PDF Report
 # ---------------------------------------------------------------------------
 
@@ -1011,6 +1190,184 @@ def export_research_pdf(output: KeywordSearchOutput) -> bytes:
         for paa in output.serp_insights.people_also_ask[:10]:
             ans = f" - {paa.snippet}" if paa.snippet else ""
             story.append(Paragraph(f"<b>- {_safe_text(paa.question)}</b>{_safe_text(ans)}", styles["small"]))
+            story.append(Spacer(1, 3))
+
+    footer_cb = _footer_canvas_fn(biz)
+    doc.build(story, onFirstPage=footer_cb, onLaterPages=footer_cb)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# 3. Growth (Marketing OS) Visual PDF Report
+# ---------------------------------------------------------------------------
+
+_FUNNEL_PLAIN: dict[str, str] = {
+    "Acquisition": "Attracting Visitors",
+    "Activation": "First Impression & Trial",
+    "Retention": "Keeping Customers",
+    "Referral": "Word of Mouth",
+    "Revenue": "Turning Leads into Sales",
+}
+
+
+def export_marketing_pdf(ws: MarketingWorkspace) -> bytes:
+    """Generate a clear, business-tailored Growth Plan PDF report."""
+    buf = io.BytesIO()
+    styles = _make_styles()
+    biz = ws.context.business_name or "Your Business"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    cur = "INR " if ws.context.currency.upper() == "INR" else f"{ws.context.currency.upper()} "
+    budget_str = f"{cur}{ws.context.monthly_budget:,.0f}/mo"
+
+    tasks_done = sum(1 for t in ws.funnel_tasks if t.status == "done")
+    tasks_total = len(ws.funnel_tasks)
+    comp_count = len(ws.internet_intel.competitors) if ws.internet_intel else 0
+
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=38,
+        title=f"{biz} - Growth & Marketing Plan",
+    )
+
+    story = [
+        _hero_banner_flowable(
+            business_name=biz,
+            title="Business Growth & Marketing Plan",
+            subtitle=f"{ws.context.business_model}  |  Market: {ws.context.target_market}  |  {today}",
+            intro=f"A clear, step-by-step growth roadmap for {biz}: positioning, channels, 90-day priorities, and action checklist.",
+        ),
+        Spacer(1, 12),
+        _kpi_row_table(
+            [
+                ("Monthly Budget", budget_str, ws.context.team_size),
+                ("Action Tasks", f"{tasks_done}/{tasks_total}", "Completed vs planned"),
+                ("Competitors Checked", f"{comp_count}", "Live market intel"),
+                ("Playbooks Ready", f"{len(ws.deliverables)}", "Generated assets"),
+            ],
+            styles,
+        ),
+        Spacer(1, 10),
+        Paragraph(f"Executive Summary for {biz}", styles["h2"]),
+    ]
+
+    summary_rows = []
+    if ws.context.positioning_statement:
+        summary_rows.append([Paragraph(f"<b>Your Clear Positioning:</b> {_safe_text(ws.context.positioning_statement)}", styles["body"])])
+    if ws.plan and ws.plan.executive_summary:
+        summary_rows.append([Paragraph(f"<b>Growth Focus:</b> {_safe_text(ws.plan.executive_summary)}", styles["body"])])
+    if ws.context.ideal_customer_profile:
+        summary_rows.append([Paragraph(f"<b>Ideal Customers:</b> {_safe_text(ws.context.ideal_customer_profile)}", styles["body"])])
+    if not summary_rows:
+        summary_rows.append([Paragraph(f"<b>Primary Goal:</b> {_safe_text(ws.context.primary_goal)}", styles["body"])])
+
+    sum_tbl = Table(summary_rows, colWidths=[_CONTENT_W])
+    sum_tbl.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), _SLATE_50),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, _SLATE_200),
+                ("BOX", (0, 0), (-1, -1), 0.75, _SLATE_200),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ]
+        )
+    )
+    story.append(sum_tbl)
+
+    # Funnel Stage Task Chart
+    if ws.funnel_tasks:
+        stage_counts = Counter(t.funnel_stage for t in ws.funnel_tasks)
+        max_cnt = max(stage_counts.values(), default=1)
+        chart_items = [
+            (_FUNNEL_PLAIN.get(st, st), round((stage_counts.get(st, 0) / max_cnt) * 100))
+            for st in ("Acquisition", "Activation", "Retention", "Referral", "Revenue")
+            if stage_counts.get(st, 0) > 0
+        ]
+        if chart_items:
+            story.append(
+                KeepTogether(
+                    [
+                        Spacer(1, 8),
+                        Paragraph("Where Your Growth Actions Focus", styles["h2"]),
+                        Paragraph("Relative distribution of your action items across the 5 customer journey stages.", styles["lead"]),
+                        _horizontal_bars_drawing(chart_items, target_line=None),
+                    ]
+                )
+            )
+
+    # 90-Day Sprints & Budget Split
+    if ws.plan and (ws.plan.ninety_day_sprints or ws.plan.budget_allocation):
+        story.append(Spacer(1, 8))
+        story.append(Paragraph("90-Day Roadmap & Budget Guide", styles["h2"]))
+        if ws.plan.ninety_day_sprints:
+            for sp in ws.plan.ninety_day_sprints[:5]:
+                story.append(Paragraph(f"- {_safe_text(sp)}", styles["small"]))
+                story.append(Spacer(1, 2))
+        if ws.plan.budget_allocation:
+            story.append(Spacer(1, 4))
+            for ba in ws.plan.budget_allocation[:5]:
+                story.append(Paragraph(f"<b>Budget Tip:</b> {_safe_text(ba)}", styles["small"]))
+                story.append(Spacer(1, 2))
+
+    # Action Checklist Table
+    if ws.funnel_tasks:
+        story.append(PageBreak())
+        story.append(Paragraph(f"Step-by-Step Growth Checklist for {biz}", styles["h2"]))
+        story.append(
+            Paragraph("Start with High Impact actions first and mark each one complete in your dashboard.", styles["lead"])
+        )
+        t_rows = [
+            [
+                Paragraph("#", styles["th"]),
+                Paragraph("Customer Stage", styles["th"]),
+                Paragraph("Action Item", styles["th"]),
+                Paragraph("Channel", styles["th"]),
+                Paragraph("Status", styles["th"]),
+            ]
+        ]
+        for idx, t in enumerate(ws.funnel_tasks[:25], start=1):
+            st_lbl = "Done" if t.status == "done" else "In Progress" if t.status == "in_progress" else "To Do"
+            detail_line = f"<br/><font color='#64748B'>{_safe_text(t.detail[:140])}</font>" if t.detail else ""
+            t_rows.append(
+                [
+                    Paragraph(f"<b>{idx}</b>", styles["small"]),
+                    Paragraph(_safe_text(_FUNNEL_PLAIN.get(t.funnel_stage, t.funnel_stage)), styles["small"]),
+                    Paragraph(f"<b>{_safe_text(t.title)}</b>{detail_line}", styles["small"]),
+                    Paragraph(_safe_text(t.channel), styles["small"]),
+                    Paragraph(f"<b>{st_lbl}</b>", styles["small"]),
+                ]
+            )
+        t_tbl = Table(t_rows, colWidths=[24, 105, _CONTENT_W - 264, 75, 60], repeatRows=1)
+        t_tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), _NAVY),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, _SLATE_50]),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.5, _SLATE_200),
+                    ("BOX", (0, 0), (-1, -1), 0.75, _SLATE_200),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        story.append(t_tbl)
+
+    # Competitor Snapshot
+    if ws.internet_intel and ws.internet_intel.competitors:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph("Competitor Gaps You Can Win", styles["h2"]))
+        for comp in ws.internet_intel.competitors[:5]:
+            gaps = "; ".join(comp.key_gaps_we_can_win[:2]) if comp.key_gaps_we_can_win else comp.observed_positioning
+            story.append(Paragraph(f"<b>- {_safe_text(comp.name)}:</b> {_safe_text(gaps)}", styles["small"]))
             story.append(Spacer(1, 3))
 
     footer_cb = _footer_canvas_fn(biz)

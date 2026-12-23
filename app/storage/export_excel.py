@@ -17,6 +17,7 @@ from app.ads.models import AdCampaignWorkspace
 from app.ads.models import AdLeadSimulationRequest
 from app.ads.simulator import simulate_ads_lead_forecast
 from app.decision_report import build_decision_report
+from app.marketing.models import MarketingWorkspace
 from app.seo_audit.models import SeoAuditResult
 from app.seo_audit.report_export import (
     _plain_category,
@@ -696,6 +697,176 @@ def export_research_excel(output: KeywordSearchOutput) -> bytes:
     return buf.getvalue()
 
 
+def export_marketing_excel(ws_data: MarketingWorkspace) -> bytes:
+    """Build a tailored, plain-English Growth Plan Excel (.xlsx) workbook with charts."""
+    wb = Workbook()
+    biz = ws_data.context.business_name or "Your Business"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    cur = "₹" if ws_data.context.currency.upper() == "INR" else ws_data.context.currency.upper()
+
+    # Sheet 1: Growth Overview + Funnel Chart
+    ws = wb.active
+    ws.title = "Growth Overview"
+    _apply_banner(
+        ws,
+        business_name=biz,
+        title="BUSINESS GROWTH & MARKETING PLAN",
+        subtitle=f"{ws_data.context.business_model}  •  Market: {ws_data.context.target_market}  •  Date: {today}",
+        intro=f"A simple, structured growth roadmap tailored for {biz}—covering positioning, 90-day priorities, and channel actions.",
+        max_col=6,
+    )
+
+    tasks_done = sum(1 for t in ws_data.funnel_tasks if t.status == "done")
+    tasks_total = len(ws_data.funnel_tasks)
+    comp_count = len(ws_data.internet_intel.competitors) if ws_data.internet_intel else 0
+
+    kpis = [
+        ("A", "B", "Monthly Budget", f"{cur} {ws_data.context.monthly_budget:,.0f}", ws_data.context.team_size),
+        ("C", "D", "Growth Action Tasks", f"{tasks_done}/{tasks_total} done", "Step-by-step roadmap"),
+        ("E", "F", "Market & Playbooks", f"{comp_count} competitors", f"{len(ws_data.deliverables)} playbook(s) ready"),
+    ]
+    ws.row_dimensions[6].height = 18
+    ws.row_dimensions[7].height = 24
+    ws.row_dimensions[8].height = 18
+    for c_start, c_end, k_title, k_val, k_sub in kpis:
+        ws.merge_cells(f"{c_start}6:{c_end}6")
+        ws.merge_cells(f"{c_start}7:{c_end}7")
+        ws.merge_cells(f"{c_start}8:{c_end}8")
+        ws[f"{c_start}6"].value = k_title
+        ws[f"{c_start}6"].font = Font(name="Calibri", size=9, bold=True, color="4338CA")
+        ws[f"{c_start}6"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}7"].value = k_val
+        ws[f"{c_start}7"].font = Font(name="Calibri", size=15, bold=True, color="0F172A")
+        ws[f"{c_start}7"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}8"].value = k_sub
+        ws[f"{c_start}8"].font = Font(name="Calibri", size=9, color="64748B")
+        ws[f"{c_start}8"].alignment = Alignment(horizontal="center", vertical="center")
+        for r in (6, 7, 8):
+            for col_let in (c_start, c_end):
+                ws[f"{col_let}{r}"].fill = _ZEBRA_FILL
+                ws[f"{col_let}{r}"].border = _CARD_BORDER
+
+    ws.row_dimensions[10].height = 32
+    ws.merge_cells("A10:F10")
+    ws["A10"].value = f"Positioning for {biz}: {ws_data.context.positioning_statement or ws_data.context.primary_goal}"
+    ws["A10"].font = Font(name="Calibri", size=10, color="0F172A")
+    ws["A10"].fill = _SECTION_FILL
+    ws["A10"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    if ws_data.plan and ws_data.plan.executive_summary:
+        ws.row_dimensions[11].height = 34
+        ws.merge_cells("A11:F11")
+        ws["A11"].value = f"Executive Growth Plan: {ws_data.plan.executive_summary}"
+        ws["A11"].font = Font(name="Calibri", size=10, color="1E1B4B")
+        ws["A11"].fill = _CALLOUT_FILL
+        ws["A11"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    # 5-Stage Funnel Breakdown + Bar Chart
+    stage_plain = {
+        "Acquisition": "Attracting Visitors",
+        "Activation": "First Impression & Trial",
+        "Retention": "Keeping Customers",
+        "Referral": "Word of Mouth",
+        "Revenue": "Turning Leads into Sales",
+    }
+    stage_counts = Counter(t.funnel_stage for t in ws_data.funnel_tasks)
+    _style_table_header(ws, 13, ["Customer Journey Stage", "Total Actions", "Completed", "Remaining"])
+    stages = ["Acquisition", "Activation", "Retention", "Referral", "Revenue"]
+    for idx, st in enumerate(stages, start=14):
+        tot = stage_counts.get(st, 0)
+        done = sum(1 for t in ws_data.funnel_tasks if t.funnel_stage == st and t.status == "done")
+        rem = max(0, tot - done)
+        ws.row_dimensions[idx].height = 22
+        ws.cell(row=idx, column=1, value=stage_plain[st]).font = Font(name="Calibri", size=10, bold=True)
+        for ci, val in enumerate([tot, done, rem], start=2):
+            c = ws.cell(row=idx, column=ci, value=val)
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.font = Font(name="Calibri", size=10)
+        for ci in range(1, 5):
+            ws.cell(row=idx, column=ci).border = _THIN_BORDER
+
+    chart = BarChart()
+    chart.type = "col"
+    chart.style = 10
+    chart.title = f"{biz} — Growth Actions by Customer Stage"
+    chart.y_axis.title = "Number of Actions"
+    chart.x_axis.title = "Customer Journey Stage"
+    chart.width = 18
+    chart.height = 9
+    chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=13, max_row=18), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=14, max_row=18))
+    chart.dataLabels = DataLabelList()
+    chart.dataLabels.showVal = True
+    ws.add_chart(chart, "A20")
+
+    ws.column_dimensions["A"].width = 28
+    ws.column_dimensions["B"].width = 16
+    ws.column_dimensions["C"].width = 16
+    ws.column_dimensions["D"].width = 16
+    ws.column_dimensions["E"].width = 20
+    ws.column_dimensions["F"].width = 20
+
+    # Sheet 2: Action Checklist
+    ws_act = wb.create_sheet("Growth Action Checklist")
+    _apply_banner(
+        ws_act,
+        business_name=biz,
+        title="STEP-BY-STEP GROWTH ACTION CHECKLIST",
+        subtitle=f"Actionable growth tasks tailored for {biz}",
+        intro="Work through High Impact items first across each customer stage.",
+        max_col=6,
+    )
+    _style_table_header(ws_act, 6, ["#", "Customer Stage", "Action Step", "Channel", "Impact", "Status"])
+    for idx, t in enumerate(ws_data.funnel_tasks, start=7):
+        ws_act.row_dimensions[idx].height = 32
+        st_lbl = "Done" if t.status == "done" else "In Progress" if t.status == "in_progress" else "To Do"
+        vals = [idx - 6, stage_plain.get(t.funnel_stage, t.funnel_stage), t.title, t.channel, t.impact, st_lbl]
+        for ci, val in enumerate(vals, start=1):
+            cell = ws_act.cell(row=idx, column=ci, value=val)
+            cell.border = _THIN_BORDER
+            cell.alignment = Alignment(horizontal="center" if ci in (1, 5, 6) else "left", vertical="center", wrap_text=True)
+            cell.font = Font(name="Calibri", size=10, bold=(ci in (1, 3)))
+            if idx % 2 == 0:
+                cell.fill = _ZEBRA_FILL
+    ws_act.column_dimensions["A"].width = 8
+    ws_act.column_dimensions["B"].width = 24
+    ws_act.column_dimensions["C"].width = 44
+    ws_act.column_dimensions["D"].width = 20
+    ws_act.column_dimensions["E"].width = 14
+    ws_act.column_dimensions["F"].width = 14
+
+    # Sheet 3: Competitor Snapshot (if available)
+    if ws_data.internet_intel and ws_data.internet_intel.competitors:
+        ws_comp = wb.create_sheet("Competitor Snapshot")
+        _apply_banner(
+            ws_comp,
+            business_name=biz,
+            title="COMPETITOR & MARKET OPPORTUNITIES",
+            subtitle=f"Live market observations for {biz}",
+            intro="See how competitors position themselves and the gaps your business can win.",
+            max_col=4,
+        )
+        _style_table_header(ws_comp, 6, ["Competitor", "Website", "Observed Positioning", "Gaps We Can Win"])
+        for idx, comp in enumerate(ws_data.internet_intel.competitors, start=7):
+            ws_comp.row_dimensions[idx].height = 38
+            vals = [comp.name, comp.url, comp.observed_positioning, " | ".join(comp.key_gaps_we_can_win)]
+            for ci, val in enumerate(vals, start=1):
+                cell = ws_comp.cell(row=idx, column=ci, value=val)
+                cell.border = _THIN_BORDER
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                cell.font = Font(name="Calibri", size=10, bold=(ci == 1))
+                if idx % 2 == 0:
+                    cell.fill = _ZEBRA_FILL
+        ws_comp.column_dimensions["A"].width = 24
+        ws_comp.column_dimensions["B"].width = 28
+        ws_comp.column_dimensions["C"].width = 38
+        ws_comp.column_dimensions["D"].width = 44
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def export_ads_campaign_excel(campaign: AdCampaignWorkspace) -> bytes:
     """Build a tailored, plain-English Paid Ads & Lead Forecast Excel workbook (.xlsx) with charts."""
     wb = Workbook()
@@ -866,6 +1037,176 @@ def export_ads_campaign_excel(campaign: AdCampaignWorkspace) -> bytes:
     ws_copy.column_dimensions["D"].width = 24
     ws_copy.column_dimensions["E"].width = 40
     ws_copy.column_dimensions["F"].width = 36
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_marketing_excel(ws_data: MarketingWorkspace) -> bytes:
+    """Build a tailored, plain-English Growth Plan Excel (.xlsx) workbook with charts."""
+    wb = Workbook()
+    biz = ws_data.context.business_name or "Your Business"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    cur = "₹" if ws_data.context.currency.upper() == "INR" else ws_data.context.currency.upper()
+
+    # Sheet 1: Growth Overview + Funnel Chart
+    ws = wb.active
+    ws.title = "Growth Overview"
+    _apply_banner(
+        ws,
+        business_name=biz,
+        title="BUSINESS GROWTH & MARKETING PLAN",
+        subtitle=f"{ws_data.context.business_model}  •  Market: {ws_data.context.target_market}  •  Date: {today}",
+        intro=f"A simple, structured growth roadmap tailored for {biz}—covering positioning, 90-day priorities, and channel actions.",
+        max_col=6,
+    )
+
+    tasks_done = sum(1 for t in ws_data.funnel_tasks if t.status == "done")
+    tasks_total = len(ws_data.funnel_tasks)
+    comp_count = len(ws_data.internet_intel.competitors) if ws_data.internet_intel else 0
+
+    kpis = [
+        ("A", "B", "Monthly Budget", f"{cur} {ws_data.context.monthly_budget:,.0f}", ws_data.context.team_size),
+        ("C", "D", "Growth Action Tasks", f"{tasks_done}/{tasks_total} done", "Step-by-step roadmap"),
+        ("E", "F", "Market & Playbooks", f"{comp_count} competitors", f"{len(ws_data.deliverables)} playbook(s) ready"),
+    ]
+    ws.row_dimensions[6].height = 18
+    ws.row_dimensions[7].height = 24
+    ws.row_dimensions[8].height = 18
+    for c_start, c_end, k_title, k_val, k_sub in kpis:
+        ws.merge_cells(f"{c_start}6:{c_end}6")
+        ws.merge_cells(f"{c_start}7:{c_end}7")
+        ws.merge_cells(f"{c_start}8:{c_end}8")
+        ws[f"{c_start}6"].value = k_title
+        ws[f"{c_start}6"].font = Font(name="Calibri", size=9, bold=True, color="4338CA")
+        ws[f"{c_start}6"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}7"].value = k_val
+        ws[f"{c_start}7"].font = Font(name="Calibri", size=15, bold=True, color="0F172A")
+        ws[f"{c_start}7"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}8"].value = k_sub
+        ws[f"{c_start}8"].font = Font(name="Calibri", size=9, color="64748B")
+        ws[f"{c_start}8"].alignment = Alignment(horizontal="center", vertical="center")
+        for r in (6, 7, 8):
+            for col_let in (c_start, c_end):
+                ws[f"{col_let}{r}"].fill = _ZEBRA_FILL
+                ws[f"{col_let}{r}"].border = _CARD_BORDER
+
+    ws.row_dimensions[10].height = 32
+    ws.merge_cells("A10:F10")
+    ws["A10"].value = f"Positioning for {biz}: {ws_data.context.positioning_statement or ws_data.context.primary_goal}"
+    ws["A10"].font = Font(name="Calibri", size=10, color="0F172A")
+    ws["A10"].fill = _SECTION_FILL
+    ws["A10"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    if ws_data.plan and ws_data.plan.executive_summary:
+        ws.row_dimensions[11].height = 34
+        ws.merge_cells("A11:F11")
+        ws["A11"].value = f"Executive Growth Plan: {ws_data.plan.executive_summary}"
+        ws["A11"].font = Font(name="Calibri", size=10, color="1E1B4B")
+        ws["A11"].fill = _CALLOUT_FILL
+        ws["A11"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    # 5-Stage Funnel Breakdown + Bar Chart
+    stage_plain = {
+        "Acquisition": "Attracting Visitors",
+        "Activation": "First Impression & Trial",
+        "Retention": "Keeping Customers",
+        "Referral": "Word of Mouth",
+        "Revenue": "Turning Leads into Sales",
+    }
+    stage_counts = Counter(t.funnel_stage for t in ws_data.funnel_tasks)
+    _style_table_header(ws, 13, ["Customer Journey Stage", "Total Actions", "Completed", "Remaining"])
+    stages = ["Acquisition", "Activation", "Retention", "Referral", "Revenue"]
+    for idx, st in enumerate(stages, start=14):
+        tot = stage_counts.get(st, 0)
+        done = sum(1 for t in ws_data.funnel_tasks if t.funnel_stage == st and t.status == "done")
+        rem = max(0, tot - done)
+        ws.row_dimensions[idx].height = 22
+        ws.cell(row=idx, column=1, value=stage_plain[st]).font = Font(name="Calibri", size=10, bold=True)
+        for ci, val in enumerate([tot, done, rem], start=2):
+            c = ws.cell(row=idx, column=ci, value=val)
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.font = Font(name="Calibri", size=10)
+        for ci in range(1, 5):
+            ws.cell(row=idx, column=ci).border = _THIN_BORDER
+
+    chart = BarChart()
+    chart.type = "col"
+    chart.style = 10
+    chart.title = f"{biz} — Growth Actions by Customer Stage"
+    chart.y_axis.title = "Number of Actions"
+    chart.x_axis.title = "Customer Journey Stage"
+    chart.width = 18
+    chart.height = 9
+    chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=13, max_row=18), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=14, max_row=18))
+    chart.dataLabels = DataLabelList()
+    chart.dataLabels.showVal = True
+    ws.add_chart(chart, "A20")
+
+    ws.column_dimensions["A"].width = 28
+    ws.column_dimensions["B"].width = 16
+    ws.column_dimensions["C"].width = 16
+    ws.column_dimensions["D"].width = 16
+    ws.column_dimensions["E"].width = 20
+    ws.column_dimensions["F"].width = 20
+
+    # Sheet 2: Action Checklist
+    ws_act = wb.create_sheet("Growth Action Checklist")
+    _apply_banner(
+        ws_act,
+        business_name=biz,
+        title="STEP-BY-STEP GROWTH ACTION CHECKLIST",
+        subtitle=f"Actionable growth tasks tailored for {biz}",
+        intro="Work through High Impact items first across each customer stage.",
+        max_col=6,
+    )
+    _style_table_header(ws_act, 6, ["#", "Customer Stage", "Action Step", "Channel", "Impact", "Status"])
+    for idx, t in enumerate(ws_data.funnel_tasks, start=7):
+        ws_act.row_dimensions[idx].height = 32
+        st_lbl = "Done" if t.status == "done" else "In Progress" if t.status == "in_progress" else "To Do"
+        vals = [idx - 6, stage_plain.get(t.funnel_stage, t.funnel_stage), t.title, t.channel, t.impact, st_lbl]
+        for ci, val in enumerate(vals, start=1):
+            cell = ws_act.cell(row=idx, column=ci, value=val)
+            cell.border = _THIN_BORDER
+            cell.alignment = Alignment(horizontal="center" if ci in (1, 5, 6) else "left", vertical="center", wrap_text=True)
+            cell.font = Font(name="Calibri", size=10, bold=(ci in (1, 3)))
+            if idx % 2 == 0:
+                cell.fill = _ZEBRA_FILL
+    ws_act.column_dimensions["A"].width = 8
+    ws_act.column_dimensions["B"].width = 24
+    ws_act.column_dimensions["C"].width = 44
+    ws_act.column_dimensions["D"].width = 20
+    ws_act.column_dimensions["E"].width = 14
+    ws_act.column_dimensions["F"].width = 14
+
+    # Sheet 3: Competitor Snapshot (if available)
+    if ws_data.internet_intel and ws_data.internet_intel.competitors:
+        ws_comp = wb.create_sheet("Competitor Snapshot")
+        _apply_banner(
+            ws_comp,
+            business_name=biz,
+            title="COMPETITOR & MARKET OPPORTUNITIES",
+            subtitle=f"Live market observations for {biz}",
+            intro="See how competitors position themselves and the gaps your business can win.",
+            max_col=4,
+        )
+        _style_table_header(ws_comp, 6, ["Competitor", "Website", "Observed Positioning", "Gaps We Can Win"])
+        for idx, comp in enumerate(ws_data.internet_intel.competitors, start=7):
+            ws_comp.row_dimensions[idx].height = 38
+            vals = [comp.name, comp.url, comp.observed_positioning, " | ".join(comp.key_gaps_we_can_win)]
+            for ci, val in enumerate(vals, start=1):
+                cell = ws_comp.cell(row=idx, column=ci, value=val)
+                cell.border = _THIN_BORDER
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                cell.font = Font(name="Calibri", size=10, bold=(ci == 1))
+                if idx % 2 == 0:
+                    cell.fill = _ZEBRA_FILL
+        ws_comp.column_dimensions["A"].width = 24
+        ws_comp.column_dimensions["B"].width = 28
+        ws_comp.column_dimensions["C"].width = 38
+        ws_comp.column_dimensions["D"].width = 44
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -1086,6 +1427,176 @@ def export_seo_audit_excel(
     ws_act.column_dimensions["C"].width = 30
     ws_act.column_dimensions["D"].width = 48
     ws_act.column_dimensions["E"].width = 36
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_marketing_excel(ws_data: MarketingWorkspace) -> bytes:
+    """Build a tailored, plain-English Growth Plan Excel (.xlsx) workbook with charts."""
+    wb = Workbook()
+    biz = ws_data.context.business_name or "Your Business"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+    cur = "₹" if ws_data.context.currency.upper() == "INR" else ws_data.context.currency.upper()
+
+    # Sheet 1: Growth Overview + Funnel Chart
+    ws = wb.active
+    ws.title = "Growth Overview"
+    _apply_banner(
+        ws,
+        business_name=biz,
+        title="BUSINESS GROWTH & MARKETING PLAN",
+        subtitle=f"{ws_data.context.business_model}  •  Market: {ws_data.context.target_market}  •  Date: {today}",
+        intro=f"A simple, structured growth roadmap tailored for {biz}—covering positioning, 90-day priorities, and channel actions.",
+        max_col=6,
+    )
+
+    tasks_done = sum(1 for t in ws_data.funnel_tasks if t.status == "done")
+    tasks_total = len(ws_data.funnel_tasks)
+    comp_count = len(ws_data.internet_intel.competitors) if ws_data.internet_intel else 0
+
+    kpis = [
+        ("A", "B", "Monthly Budget", f"{cur} {ws_data.context.monthly_budget:,.0f}", ws_data.context.team_size),
+        ("C", "D", "Growth Action Tasks", f"{tasks_done}/{tasks_total} done", "Step-by-step roadmap"),
+        ("E", "F", "Market & Playbooks", f"{comp_count} competitors", f"{len(ws_data.deliverables)} playbook(s) ready"),
+    ]
+    ws.row_dimensions[6].height = 18
+    ws.row_dimensions[7].height = 24
+    ws.row_dimensions[8].height = 18
+    for c_start, c_end, k_title, k_val, k_sub in kpis:
+        ws.merge_cells(f"{c_start}6:{c_end}6")
+        ws.merge_cells(f"{c_start}7:{c_end}7")
+        ws.merge_cells(f"{c_start}8:{c_end}8")
+        ws[f"{c_start}6"].value = k_title
+        ws[f"{c_start}6"].font = Font(name="Calibri", size=9, bold=True, color="4338CA")
+        ws[f"{c_start}6"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}7"].value = k_val
+        ws[f"{c_start}7"].font = Font(name="Calibri", size=15, bold=True, color="0F172A")
+        ws[f"{c_start}7"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}8"].value = k_sub
+        ws[f"{c_start}8"].font = Font(name="Calibri", size=9, color="64748B")
+        ws[f"{c_start}8"].alignment = Alignment(horizontal="center", vertical="center")
+        for r in (6, 7, 8):
+            for col_let in (c_start, c_end):
+                ws[f"{col_let}{r}"].fill = _ZEBRA_FILL
+                ws[f"{col_let}{r}"].border = _CARD_BORDER
+
+    ws.row_dimensions[10].height = 32
+    ws.merge_cells("A10:F10")
+    ws["A10"].value = f"Positioning for {biz}: {ws_data.context.positioning_statement or ws_data.context.primary_goal}"
+    ws["A10"].font = Font(name="Calibri", size=10, color="0F172A")
+    ws["A10"].fill = _SECTION_FILL
+    ws["A10"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    if ws_data.plan and ws_data.plan.executive_summary:
+        ws.row_dimensions[11].height = 34
+        ws.merge_cells("A11:F11")
+        ws["A11"].value = f"Executive Growth Plan: {ws_data.plan.executive_summary}"
+        ws["A11"].font = Font(name="Calibri", size=10, color="1E1B4B")
+        ws["A11"].fill = _CALLOUT_FILL
+        ws["A11"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    # 5-Stage Funnel Breakdown + Bar Chart
+    stage_plain = {
+        "Acquisition": "Attracting Visitors",
+        "Activation": "First Impression & Trial",
+        "Retention": "Keeping Customers",
+        "Referral": "Word of Mouth",
+        "Revenue": "Turning Leads into Sales",
+    }
+    stage_counts = Counter(t.funnel_stage for t in ws_data.funnel_tasks)
+    _style_table_header(ws, 13, ["Customer Journey Stage", "Total Actions", "Completed", "Remaining"])
+    stages = ["Acquisition", "Activation", "Retention", "Referral", "Revenue"]
+    for idx, st in enumerate(stages, start=14):
+        tot = stage_counts.get(st, 0)
+        done = sum(1 for t in ws_data.funnel_tasks if t.funnel_stage == st and t.status == "done")
+        rem = max(0, tot - done)
+        ws.row_dimensions[idx].height = 22
+        ws.cell(row=idx, column=1, value=stage_plain[st]).font = Font(name="Calibri", size=10, bold=True)
+        for ci, val in enumerate([tot, done, rem], start=2):
+            c = ws.cell(row=idx, column=ci, value=val)
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.font = Font(name="Calibri", size=10)
+        for ci in range(1, 5):
+            ws.cell(row=idx, column=ci).border = _THIN_BORDER
+
+    chart = BarChart()
+    chart.type = "col"
+    chart.style = 10
+    chart.title = f"{biz} — Growth Actions by Customer Stage"
+    chart.y_axis.title = "Number of Actions"
+    chart.x_axis.title = "Customer Journey Stage"
+    chart.width = 18
+    chart.height = 9
+    chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=13, max_row=18), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=14, max_row=18))
+    chart.dataLabels = DataLabelList()
+    chart.dataLabels.showVal = True
+    ws.add_chart(chart, "A20")
+
+    ws.column_dimensions["A"].width = 28
+    ws.column_dimensions["B"].width = 16
+    ws.column_dimensions["C"].width = 16
+    ws.column_dimensions["D"].width = 16
+    ws.column_dimensions["E"].width = 20
+    ws.column_dimensions["F"].width = 20
+
+    # Sheet 2: Action Checklist
+    ws_act = wb.create_sheet("Growth Action Checklist")
+    _apply_banner(
+        ws_act,
+        business_name=biz,
+        title="STEP-BY-STEP GROWTH ACTION CHECKLIST",
+        subtitle=f"Actionable growth tasks tailored for {biz}",
+        intro="Work through High Impact items first across each customer stage.",
+        max_col=6,
+    )
+    _style_table_header(ws_act, 6, ["#", "Customer Stage", "Action Step", "Channel", "Impact", "Status"])
+    for idx, t in enumerate(ws_data.funnel_tasks, start=7):
+        ws_act.row_dimensions[idx].height = 32
+        st_lbl = "Done" if t.status == "done" else "In Progress" if t.status == "in_progress" else "To Do"
+        vals = [idx - 6, stage_plain.get(t.funnel_stage, t.funnel_stage), t.title, t.channel, t.impact, st_lbl]
+        for ci, val in enumerate(vals, start=1):
+            cell = ws_act.cell(row=idx, column=ci, value=val)
+            cell.border = _THIN_BORDER
+            cell.alignment = Alignment(horizontal="center" if ci in (1, 5, 6) else "left", vertical="center", wrap_text=True)
+            cell.font = Font(name="Calibri", size=10, bold=(ci in (1, 3)))
+            if idx % 2 == 0:
+                cell.fill = _ZEBRA_FILL
+    ws_act.column_dimensions["A"].width = 8
+    ws_act.column_dimensions["B"].width = 24
+    ws_act.column_dimensions["C"].width = 44
+    ws_act.column_dimensions["D"].width = 20
+    ws_act.column_dimensions["E"].width = 14
+    ws_act.column_dimensions["F"].width = 14
+
+    # Sheet 3: Competitor Snapshot (if available)
+    if ws_data.internet_intel and ws_data.internet_intel.competitors:
+        ws_comp = wb.create_sheet("Competitor Snapshot")
+        _apply_banner(
+            ws_comp,
+            business_name=biz,
+            title="COMPETITOR & MARKET OPPORTUNITIES",
+            subtitle=f"Live market observations for {biz}",
+            intro="See how competitors position themselves and the gaps your business can win.",
+            max_col=4,
+        )
+        _style_table_header(ws_comp, 6, ["Competitor", "Website", "Observed Positioning", "Gaps We Can Win"])
+        for idx, comp in enumerate(ws_data.internet_intel.competitors, start=7):
+            ws_comp.row_dimensions[idx].height = 38
+            vals = [comp.name, comp.url, comp.observed_positioning, " | ".join(comp.key_gaps_we_can_win)]
+            for ci, val in enumerate(vals, start=1):
+                cell = ws_comp.cell(row=idx, column=ci, value=val)
+                cell.border = _THIN_BORDER
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                cell.font = Font(name="Calibri", size=10, bold=(ci == 1))
+                if idx % 2 == 0:
+                    cell.fill = _ZEBRA_FILL
+        ws_comp.column_dimensions["A"].width = 24
+        ws_comp.column_dimensions["B"].width = 28
+        ws_comp.column_dimensions["C"].width = 38
+        ws_comp.column_dimensions["D"].width = 44
 
     buf = io.BytesIO()
     wb.save(buf)

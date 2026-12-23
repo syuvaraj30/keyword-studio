@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Globe,
   Layers,
@@ -696,11 +697,25 @@ export function MarketingWorkspaceView({
               + New Plan
             </button>
             <a
-              href={getMarketingPlaybookExportUrl(activeWorkspace.workspace_id)}
+              href={getMarketingPlaybookExportUrl(activeWorkspace.workspace_id, "pdf")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              PDF Report
+            </a>
+            <a
+              href={getMarketingPlaybookExportUrl(activeWorkspace.workspace_id, "xlsx")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Excel (.xlsx)
+            </a>
+            <a
+              href={getMarketingPlaybookExportUrl(activeWorkspace.workspace_id, "md")}
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
             >
               <Download className="h-3.5 w-3.5" />
-              Export Playbook (.md)
+              Playbook (.md)
             </a>
           </div>
         </div>

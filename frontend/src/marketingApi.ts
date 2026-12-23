@@ -93,10 +93,13 @@ export function updateMarketingTaskStatus(
   );
 }
 
-export function getMarketingPlaybookExportUrl(workspaceId: string): string {
+export function getMarketingPlaybookExportUrl(
+  workspaceId: string,
+  format: "pdf" | "xlsx" | "md" = "md"
+): string {
   const key = getStoredAccessKey();
-  const base = `/api/v1/marketing/workspaces/${workspaceId}/export`;
-  return key ? `${base}?access_key=${encodeURIComponent(key)}` : base;
+  const base = `/api/v1/marketing/workspaces/${workspaceId}/export?format=${format}`;
+  return key ? `${base}&access_key=${encodeURIComponent(key)}` : base;
 }
 
 export function runMarketingInternetIntel(

@@ -19,6 +19,15 @@ from app.ads.models import (
 )
 from app.ads.store import AdsStore
 from app.main import app
+from app.marketing.models import (
+    AarrrActionItem,
+    InternetIntelReport,
+    LiveCompetitorProfile,
+    MarketingPlanReport,
+    MarketingWorkspace,
+    ProductMarketingContext,
+)
+from app.marketing.store import MarketingStore
 from app.seo_audit.models import (
     ActionPlanItem,
     AiReadinessAuditSummary,
@@ -49,10 +58,12 @@ from app.models import (
 from app.storage.db import DatabaseStore
 from app.storage.export_excel import (
     export_ads_campaign_excel,
+    export_marketing_excel,
     export_research_excel,
     export_seo_audit_excel,
 )
 from app.storage.export_pdf import (
+    export_marketing_pdf,
     export_research_pdf,
     export_seo_audit_pdf,
 )
@@ -397,3 +408,71 @@ class TestExcelExport(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r8.headers["content-type"], "application/pdf")
                 self.assertTrue(r8.content.startswith(b"%PDF-"))
                 self.assertIn("Aarav_Dental_Studio_SEO_Report.pdf", r8.headers["content-disposition"])
+
+                mkt_store = MarketingStore(db_path)
+                sample_ws = MarketingWorkspace(
+                    workspace_id="123e4567-e89b-12d3-a456-426614174444",
+                    context=ProductMarketingContext(
+                        business_name="Avava Ventures",
+                        business_model="B2B Agency / Services",
+                        target_market="India",
+                        monthly_budget=50000.0,
+                        currency="INR",
+                        positioning_statement="Avava Ventures helps Indian SMBs scale leads predictably.",
+                    ),
+                    plan=MarketingPlanReport(
+                        executive_summary="Focus on high-intent local search and conversion pages.",
+                        market_quality_gate="Strong demand",
+                        positioning_summary="Trusted partner for SMB growth.",
+                        ninety_day_sprints=["Month 1: Launch core landing pages"],
+                        budget_allocation=["60% Search & Lead Ads, 40% Content"],
+                    ),
+                    funnel_tasks=[
+                        AarrrActionItem(
+                            funnel_stage="Acquisition",
+                            title="Launch Google Search Ads",
+                            skill_slug="paid-ads",
+                            channel="Google Ads",
+                            status="done",
+                        ),
+                        AarrrActionItem(
+                            funnel_stage="Revenue",
+                            title="Add WhatsApp inquiry widget",
+                            skill_slug="conversion-opt",
+                            channel="Website",
+                            status="todo",
+                        ),
+                    ],
+                    internet_intel=InternetIntelReport(
+                        competitors=[
+                            LiveCompetitorProfile(
+                                name="Rival Studio",
+                                url="https://rival.in",
+                                observed_positioning="Generic agency",
+                                key_gaps_we_can_win=["No transparent pricing"],
+                            )
+                        ]
+                    ),
+                )
+                await mkt_store.save_workspace(sample_ws)
+
+                mkt_pdf = export_marketing_pdf(sample_ws)
+                self.assertTrue(mkt_pdf.startswith(b"%PDF-"))
+                self.assertGreater(len(mkt_pdf), 2000)
+
+                mkt_xlsx = export_marketing_excel(sample_ws)
+                wb_mkt = load_workbook(io.BytesIO(mkt_xlsx))
+                self.assertIn("Growth Overview", wb_mkt.sheetnames)
+                self.assertIn("Growth Action Checklist", wb_mkt.sheetnames)
+                self.assertEqual(len(wb_mkt["Growth Overview"]._charts), 1)
+
+                r9 = client.get(f"/api/v1/marketing/workspaces/{sample_ws.workspace_id}/export?format=pdf")
+                self.assertEqual(r9.status_code, 200)
+                self.assertEqual(r9.headers["content-type"], "application/pdf")
+                self.assertTrue(r9.content.startswith(b"%PDF-"))
+                self.assertIn("Avava_Ventures_Growth_Plan.pdf", r9.headers["content-disposition"])
+
+                r10 = client.get(f"/api/v1/marketing/workspaces/{sample_ws.workspace_id}/export?format=xlsx")
+                self.assertEqual(r10.status_code, 200)
+                self.assertIn("spreadsheetml.sheet", r10.headers["content-type"])
+                self.assertIn("Avava_Ventures_Growth_Plan.xlsx", r10.headers["content-disposition"])
