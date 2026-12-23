@@ -103,8 +103,8 @@ function scaleEfficiency(dailyUsd: number): number {
 }
 
 function computeLocalSimulation(req: AdLeadSimulationRequest): AdLeadSimulationResult {
-  const currency = (req.currency || "USD").trim().toUpperCase();
-  const country = (req.target_country || "US").trim().toUpperCase();
+  const currency = (req.currency || "INR").trim().toUpperCase();
+  const country = (req.target_country || "IN").trim().toUpperCase();
   const fx = CURRENCY_FX[currency] ?? 1.0;
   const countryFactor = COUNTRY_CPC[country] ?? 0.65;
   const [cpcObjMult, cvrObjMult] = OBJECTIVE_MULT[req.objective] ?? [1.0, 1.0];
@@ -136,7 +136,7 @@ function computeLocalSimulation(req: AdLeadSimulationRequest): AdLeadSimulationR
     let estCpc = baseCpcUsd * countryFactor * cpcObjMult * fx;
     const estCtr = Math.max(0.2, Math.min(20, baseCtr));
     let estCvr = baseCvr * cvrObjMult;
-    let calNote = `${req.industry} (${country}) benchmark baseline`;
+    let calNote = "";
 
     if (req.custom_cpc && req.custom_cpc > 0) {
       estCpc =
@@ -306,7 +306,7 @@ function computeLocalSimulation(req: AdLeadSimulationRequest): AdLeadSimulationR
     calibration_source: hasOverride ? "custom_override" : "industry_benchmark",
     calibration_label: hasOverride
       ? "Custom Funnel Overrides Applied"
-      : `${req.industry} (${country}) Industry Benchmarks`,
+      : `${req.industry} • INR Estimate`,
     estimated_impressions_monthly: totalImpr,
     estimated_clicks_monthly: totalClicks,
     estimated_ctr_pct: blendedCtr,
@@ -337,9 +337,12 @@ function computeLocalSimulation(req: AdLeadSimulationRequest): AdLeadSimulationR
 }
 
 function formatMoney(amount: number, currency: string): string {
-  const code = (currency || "USD").toUpperCase();
+  const code = (currency || "INR").toUpperCase();
+  if (code === "INR") {
+    return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+  }
   const rounded =
-    code === "INR" || code === "JPY" || amount >= 1000
+    amount >= 1000
       ? Math.round(amount).toLocaleString()
       : amount.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return `${code} ${rounded}`;
@@ -375,13 +378,13 @@ export function AdLeadSimulator({
     externalValues?.platforms || campaign?.request.platforms || "both"
   );
   const [dailyBudget, setDailyBudget] = useState<number>(
-    externalValues?.dailyBudget || campaign?.request.daily_budget || 50
+    externalValues?.dailyBudget || campaign?.request.daily_budget || 2000
   );
   const [currency, setCurrency] = useState(
-    externalValues?.currency || campaign?.request.currency || "USD"
+    externalValues?.currency || campaign?.request.currency || "INR"
   );
   const [targetCountry, setTargetCountry] = useState(
-    externalValues?.targetCountry || campaign?.request.target_country || "US"
+    externalValues?.targetCountry || campaign?.request.target_country || "IN"
   );
   const [budgetMode, setBudgetMode] = useState<"daily" | "monthly">("monthly");
   const [targetLeadsMonthly, setTargetLeadsMonthly] = useState<number>(30);
@@ -438,8 +441,8 @@ export function AdLeadSimulator({
       objective,
       platforms,
       daily_budget: Math.max(1, Number(dailyBudget) || 1),
-      currency: (currency || "USD").trim().toUpperCase(),
-      target_country: (targetCountry || "US").trim().toUpperCase(),
+      currency: (currency || "INR").trim().toUpperCase(),
+      target_country: (targetCountry || "IN").trim().toUpperCase(),
       target_leads_monthly: targetLeadsMonthly > 0 ? Math.round(targetLeadsMonthly) : null,
       custom_cpc: customCpc.trim() && cpcNum > 0 ? cpcNum : null,
       custom_cvr_pct: customCvr.trim() && cvrNum > 0 ? cvrNum : null,
@@ -503,9 +506,8 @@ export function AdLeadSimulator({
     return instantResult;
   }, [serverResult, instantResult, simRequest]);
 
-  const fx = CURRENCY_FX[sim.currency] ?? 1.0;
-  const sliderMinDaily = Math.max(1, Math.round(5 * fx));
-  const sliderMaxDaily = Math.max(500, Math.round(600 * fx));
+  const sliderMinDaily = 200;
+  const sliderMaxDaily = 25000;
   const displayedBudget =
     budgetMode === "daily" ? dailyBudget : Math.round(dailyBudget * DAYS_PER_MONTH);
 
@@ -525,11 +527,13 @@ export function AdLeadSimulator({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold text-slate-900">
             <Calculator className="h-4 w-4 text-indigo-600" />
-            Live Spend-to-Lead Estimation Preview
+            Live Spend-to-Lead Estimation Preview (INR)
           </div>
-          <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-800">
-            {sim.calibration_label}
-          </span>
+          {sim.calibration_source === "live_campaign_metrics" && (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+              {sim.calibration_label}
+            </span>
+          )}
         </div>
 
         <div className="mt-3 grid gap-2.5 sm:grid-cols-4">
@@ -646,17 +650,13 @@ export function AdLeadSimulator({
               <Calculator className="h-4 w-4" />
             </span>
             <h3 className="text-base font-bold text-slate-900">
-              Ad Spend &amp; Lead Estimation Simulator
+              Ad Spend &amp; Lead Estimation Simulator (INR)
             </h3>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                sim.calibration_source === "live_campaign_metrics"
-                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20"
-                  : "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20"
-              }`}
-            >
-              {sim.calibration_label}
-            </span>
+            {sim.calibration_source === "live_campaign_metrics" && (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
+                {sim.calibration_label}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-slate-600">
             Simulate how many leads you can expect for a given ad budget — or enter the leads you need to see how much to spend.
@@ -695,7 +695,7 @@ export function AdLeadSimulator({
                 {budgetMode === "daily" ? "Daily Ad Spend" : "Monthly Ad Spend"}
               </label>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-500">{sim.currency}</span>
+                <span className="text-xs font-bold text-slate-500">₹</span>
                 <input
                   type="number"
                   min={1}
@@ -710,7 +710,7 @@ export function AdLeadSimulator({
               type="range"
               min={budgetMode === "daily" ? sliderMinDaily : Math.round(sliderMinDaily * DAYS_PER_MONTH)}
               max={budgetMode === "daily" ? sliderMaxDaily : Math.round(sliderMaxDaily * DAYS_PER_MONTH)}
-              step={budgetMode === "daily" ? Math.max(1, Math.round(fx)) : Math.max(10, Math.round(25 * fx))}
+              step={budgetMode === "daily" ? 100 : 1000}
               value={Math.min(
                 budgetMode === "daily" ? sliderMaxDaily : Math.round(sliderMaxDaily * DAYS_PER_MONTH),
                 displayedBudget
@@ -725,15 +725,14 @@ export function AdLeadSimulator({
                   : `≈ ${formatMoney(sim.daily_budget, sim.currency)} / day`}
               </span>
               <div className="flex gap-1.5">
-                {[25, 50, 100, 250].map((usdPreset) => {
-                  const presetDaily = Math.round(usdPreset * fx);
+                {[500, 1500, 3000, 5000].map((presetDaily) => {
                   return (
                     <button
-                      key={usdPreset}
+                      key={presetDaily}
                       type="button"
                       onClick={() => setDailyBudget(presetDaily)}
                       className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                        Math.abs(dailyBudget - presetDaily) < 2
+                        Math.abs(dailyBudget - presetDaily) < 50
                           ? "bg-indigo-600 text-white"
                           : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
                       }`}
@@ -832,26 +831,10 @@ export function AdLeadSimulator({
                 <option value="AWARENESS">Awareness</option>
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Country</label>
-                <input
-                  type="text"
-                  maxLength={2}
-                  value={targetCountry}
-                  onChange={(e) => setTargetCountry(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-semibold uppercase text-slate-800"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600">Currency</label>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-semibold uppercase text-slate-800"
-                />
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Market &amp; Currency</label>
+              <div className="flex h-[30px] items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700">
+                India • INR (₹)
               </div>
             </div>
           </div>
@@ -873,7 +856,7 @@ export function AdLeadSimulator({
               <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 p-3.5 text-xs">
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-500">
-                    Custom CPC ({sim.currency})
+                    Custom CPC ({sim.currency === "INR" ? "₹" : sim.currency})
                   </label>
                   <input
                     type="number"
@@ -913,13 +896,13 @@ export function AdLeadSimulator({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] text-slate-500">
-                    Avg Deal Value ({sim.currency})
+                    Avg Deal Value ({sim.currency === "INR" ? "₹" : sim.currency})
                   </label>
                   <input
                     type="number"
-                    step="10"
+                    step="100"
                     min="0"
-                    placeholder="e.g. 500"
+                    placeholder="e.g. 25000"
                     value={avgDealValue}
                     onChange={(e) => setAvgDealValue(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
@@ -1164,7 +1147,9 @@ export function AdLeadSimulator({
                       </div>
                     </div>
                   </div>
-                  <div className="mt-1.5 text-[10px] text-slate-500">{pb.calibration_note}</div>
+                  {pb.calibration_note && sim.calibration_source === "live_campaign_metrics" && (
+                    <div className="mt-1.5 text-[10px] text-slate-500">{pb.calibration_note}</div>
+                  )}
                 </div>
               ))}
             </div>

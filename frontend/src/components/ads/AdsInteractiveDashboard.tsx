@@ -137,9 +137,9 @@ export function AdsPortfolioOverviewView({
       return {
         meta: overview.meta_spend_7d,
         google: overview.google_spend_7d,
-        label: "Observed Spend (Side-by-Side Platforms)",
-        metaUnit: `$${overview.meta_spend_7d.toFixed(2)}`,
-        googleUnit: `$${overview.google_spend_7d.toFixed(2)}`,
+        label: "Observed Spend in INR (Side-by-Side Platforms)",
+        metaUnit: `₹${Math.round(overview.meta_spend_7d).toLocaleString("en-IN")}`,
+        googleUnit: `₹${Math.round(overview.google_spend_7d).toLocaleString("en-IN")}`,
       };
     }
     if (chartMetric === "clicks") {
@@ -244,7 +244,7 @@ export function AdsPortfolioOverviewView({
             <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px]">7d/1d window</span>
           </div>
           <div className="mt-1 text-2xl font-bold text-slate-900">
-            ${(overview?.meta_spend_7d ?? 0).toFixed(2)}
+            ₹{Math.round(overview?.meta_spend_7d ?? 0).toLocaleString("en-IN")}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
             {(overview?.meta_clicks_7d ?? 0).toLocaleString()} clicks • {overview?.meta_conversions_7d ?? 0} conv
@@ -257,7 +257,7 @@ export function AdsPortfolioOverviewView({
             <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px]">30d window</span>
           </div>
           <div className="mt-1 text-2xl font-bold text-slate-900">
-            ${(overview?.google_spend_7d ?? 0).toFixed(2)}
+            ₹{Math.round(overview?.google_spend_7d ?? 0).toLocaleString("en-IN")}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
             {(overview?.google_clicks_7d ?? 0).toLocaleString()} clicks • {overview?.google_conversions_7d ?? 0} conv

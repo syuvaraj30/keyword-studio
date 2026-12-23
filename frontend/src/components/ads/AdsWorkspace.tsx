@@ -124,10 +124,10 @@ export function AdsWorkspace({
   const [objective, setObjective] = useState<AdObjective>("LEADS");
   const [platforms, setPlatforms] = useState<AdPlatform>("both");
   const [mediaPref, setMediaPref] = useState<AdMediaPreference>("both");
-  const [dailyBudget, setDailyBudget] = useState(50);
-  const [currency, setCurrency] = useState("USD");
-  const [targetCountry, setTargetCountry] = useState("US");
-  const [targetRegion, setTargetRegion] = useState("United States");
+  const [dailyBudget, setDailyBudget] = useState(2000);
+  const [currency, setCurrency] = useState("INR");
+  const [targetCountry, setTargetCountry] = useState("IN");
+  const [targetRegion, setTargetRegion] = useState("India");
   const [targetAudience, setTargetAudience] = useState("Decision makers & active buyers");
   const [autoGenerateMedia, setAutoGenerateMedia] = useState(true);
   const [autoPublish, setAutoPublish] = useState(false);
@@ -170,9 +170,9 @@ export function AdsWorkspace({
   const [manPlat, setManPlat] = useState<"meta" | "google">("meta");
   const [manImpr, setManImpr] = useState(12000);
   const [manClicks, setManClicks] = useState(280);
-  const [manSpend, setManSpend] = useState(185);
+  const [manSpend, setManSpend] = useState(15000);
   const [manConvs, setManConvs] = useState(14);
-  const [manVal, setManVal] = useState(1400);
+  const [manVal, setManVal] = useState(120000);
 
   const refreshOverview = useCallback(async () => {
     try {
@@ -303,17 +303,18 @@ export function AdsWorkspace({
   }, [activeJob, onCampaignCreated, onUnauthorized]);
 
   const handleLoadExample = () => {
-    setBusinessName("Austin Smile Studio");
-    setWebsiteUrl("https://austinsmilestudio.com");
-    setOfferSummary("Same-day cosmetic dentistry, porcelain veneers & Invisalign consultations with transparent pricing and 0% financing.");
+    setBusinessName("Aarav Dental Studio");
+    setWebsiteUrl("https://aaravdentalstudio.in");
+    setOfferSummary("Same-day cosmetic dentistry, porcelain veneers & aligner consultations with transparent pricing and easy EMI.");
     setIndustry("Local Service");
     setObjective("LEADS");
     setPlatforms("both");
     setMediaPref("both");
-    setDailyBudget(60);
-    setTargetCountry("US");
-    setTargetRegion("Austin, Texas");
-    setTargetAudience("Adults 25-58 in Austin seeking cosmetic veneers or Invisalign");
+    setDailyBudget(2500);
+    setCurrency("INR");
+    setTargetCountry("IN");
+    setTargetRegion("Bengaluru, Karnataka");
+    setTargetAudience("Adults 25-55 in Bengaluru seeking cosmetic dental care or aligners");
   };
 
   const handleStartAutomation = async (e: FormEvent) => {
@@ -329,10 +330,10 @@ export function AdsWorkspace({
         objective,
         platforms,
         media_preference: mediaPref,
-        daily_budget: Number(dailyBudget) || 50,
-        currency: currency.trim().toUpperCase() || "USD",
-        target_country: targetCountry.trim().toUpperCase() || "US",
-        target_region: targetRegion.trim() || "United States",
+        daily_budget: Number(dailyBudget) || 2000,
+        currency: "INR",
+        target_country: "IN",
+        target_region: targetRegion.trim() || "India",
         target_audience: targetAudience.trim(),
         auto_generate_media: autoGenerateMedia,
         auto_publish: autoPublish,
@@ -616,7 +617,7 @@ export function AdsWorkspace({
                   required
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="e.g., Austin Smile Studio"
+                  placeholder="e.g., Aarav Dental Studio"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -696,43 +697,30 @@ export function AdsWorkspace({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Daily Budget</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Daily Budget (INR ₹)</label>
                 <input
                   type="number"
-                  min={1}
+                  min={100}
                   value={dailyBudget}
                   onChange={(e) => setDailyBudget(Number(e.target.value))}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Currency</label>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs uppercase"
-                />
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Currency &amp; Market</label>
+                <div className="flex h-[34px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+                  INR (₹) • India
+                </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Country (ISO-2)</label>
-                <input
-                  type="text"
-                  maxLength={2}
-                  value={targetCountry}
-                  onChange={(e) => setTargetCountry(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs uppercase"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Target Region</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Target City / State in India</label>
                 <input
                   type="text"
                   value={targetRegion}
                   onChange={(e) => setTargetRegion(e.target.value)}
+                  placeholder="e.g., Bengaluru, Mumbai, Delhi NCR, Pan-India"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -754,9 +742,9 @@ export function AdsWorkspace({
                 industry,
                 objective,
                 platforms,
-                dailyBudget: Number(dailyBudget) || 50,
-                currency: currency.trim().toUpperCase() || "USD",
-                targetCountry: targetCountry.trim().toUpperCase() || "US",
+                dailyBudget: Number(dailyBudget) || 2000,
+                currency: "INR",
+                targetCountry: "IN",
               }}
               onApplyBudget={(recommendedDaily) => setDailyBudget(recommendedDaily)}
             />

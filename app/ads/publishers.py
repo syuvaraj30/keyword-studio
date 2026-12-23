@@ -61,15 +61,15 @@ async def verify_meta_account(
         data = resp.json()
         if resp.status_code >= 400 or "error" in data:
             err_msg = data.get("error", {}).get("message") or f"HTTP {resp.status_code}"
-            return False, "", "USD", f"Meta verification failed: {err_msg}"
+            return False, "", "INR", f"Meta verification failed: {err_msg}"
         return (
             True,
             str(data.get("name") or act_id),
-            str(data.get("currency") or "USD"),
+            str(data.get("currency") or "INR"),
             "Verified via Meta Marketing API.",
         )
     except Exception as exc:
-        return False, "", "USD", f"Could not reach Meta Graph API: {exc}"
+        return False, "", "INR", f"Could not reach Meta Graph API: {exc}"
 
 
 async def verify_google_account(
@@ -84,7 +84,7 @@ async def verify_google_account(
     """Verify Google Ads credentials via GAQL customer query."""
     cid = _normalize_google_customer_id(customer_id)
     if not cid:
-        return False, "", "USD", "Invalid Google Ads Customer ID."
+        return False, "", "INR", "Invalid Google Ads Customer ID."
 
     headers = {
         "Authorization": f"Bearer {access_token.strip()}",
@@ -106,17 +106,17 @@ async def verify_google_account(
         data = resp.json()
         if resp.status_code >= 400:
             err_msg = data.get("error", {}).get("message") or f"HTTP {resp.status_code}"
-            return False, "", "USD", f"Google Ads verification failed: {err_msg}"
+            return False, "", "INR", f"Google Ads verification failed: {err_msg}"
         results = data.get("results") or []
         cust = results[0].get("customer", {}) if results else {}
         return (
             True,
             str(cust.get("descriptiveName") or cid),
-            str(cust.get("currencyCode") or "USD"),
+            str(cust.get("currencyCode") or "INR"),
             "Verified via Google Ads API.",
         )
     except Exception as exc:
-        return False, "", "USD", f"Could not reach Google Ads API: {exc}"
+        return False, "", "INR", f"Could not reach Google Ads API: {exc}"
 
 
 async def publish_to_meta(

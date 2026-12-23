@@ -56,7 +56,7 @@ class ConnectedAdAccountPublic(BaseModel):
     account_name: str = ""
     account_identifier: str = ""  # act_... or 123-456-7890
     secondary_identifier: str = ""  # page_id or login_customer_id
-    currency: str = "USD"
+    currency: str = "INR"
     verified: bool = False
     verification_message: str = ""
     token_masked: str = ""
@@ -81,10 +81,10 @@ class AdAutomationRequest(BaseModel):
     objective: AdObjective = "LEADS"
     platforms: AdPlatform = "both"
     media_preference: AdMediaPreference = "both"
-    daily_budget: float = Field(default=50.0, ge=1.0, le=100000.0)
-    currency: str = Field(default="USD", min_length=3, max_length=6)
-    target_country: str = Field(default="US", min_length=2, max_length=4)
-    target_region: str = Field(default="United States", max_length=120)
+    daily_budget: float = Field(default=2000.0, ge=1.0, le=10000000.0)
+    currency: str = Field(default="INR", min_length=3, max_length=6)
+    target_country: str = Field(default="IN", min_length=2, max_length=4)
+    target_region: str = Field(default="India", max_length=120)
     target_audience: str = Field(default="Prospective buyers actively looking for this solution", max_length=400)
     auto_generate_media: bool = True
     auto_publish: bool = False
@@ -189,9 +189,9 @@ class AdLeadSimulationRequest(BaseModel):
     industry: AdIndustry = "Generic"
     objective: AdObjective = "LEADS"
     platforms: AdPlatform = "both"
-    daily_budget: float = Field(default=50.0, ge=1.0, le=100000.0)
-    currency: str = Field(default="USD", min_length=3, max_length=6)
-    target_country: str = Field(default="US", min_length=2, max_length=4)
+    daily_budget: float = Field(default=2000.0, ge=1.0, le=10000000.0)
+    currency: str = Field(default="INR", min_length=3, max_length=6)
+    target_country: str = Field(default="IN", min_length=2, max_length=4)
     target_leads_monthly: Optional[int] = Field(default=None, ge=1, le=100000)
     custom_cpc: Optional[float] = Field(default=None, gt=0.0, le=50000.0)
     custom_cvr_pct: Optional[float] = Field(default=None, gt=0.0, le=80.0)

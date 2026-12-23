@@ -725,7 +725,7 @@ def export_ads_campaign_excel(campaign: AdCampaignWorkspace) -> bytes:
         max_col=7,
     )
 
-    cur = sim.currency
+    cur = "₹" if sim.currency.upper() == "INR" else sim.currency
     kpis = [
         ("A", "B", "Planned Monthly Spend", f"{cur} {sim.monthly_budget:,.0f}", f"{cur} {sim.daily_budget:,.0f} per day"),
         (

@@ -943,10 +943,10 @@ export function App() {
                 website_url: ctx.website_url,
                 offer_summary: `${ctx.product_overview} Offer: ${ctx.offer_and_pricing}`.slice(0, 1200),
                 industry: ctx.business_model === "B2B Agency / Services" ? "Agency" : ctx.business_model === "Info Product / Course" ? "Info Products" : ctx.business_model,
-                target_region: ctx.target_market || "United States",
+                target_region: ctx.target_market || "India",
                 target_audience: ctx.ideal_customer_profile || "Decision makers & active buyers",
-                daily_budget: Math.max(10, Math.round((ctx.monthly_budget || 1500) / 30)),
-                currency: ctx.currency || "USD",
+                daily_budget: Math.max(500, Math.round((ctx.monthly_budget || 60000) / 30)),
+                currency: "INR",
                 key: Date.now(),
               });
               setAdsShowNewForm(true);

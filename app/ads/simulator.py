@@ -106,8 +106,8 @@ def simulate_ads_lead_forecast(
     campaign: Optional[AdCampaignWorkspace] = None,
 ) -> AdLeadSimulationResult:
     """Compute conservative/expected/optimistic lead & budget estimates."""
-    currency = req.currency.strip().upper() or "USD"
-    country = req.target_country.strip().upper() or "US"
+    currency = req.currency.strip().upper() or "INR"
+    country = req.target_country.strip().upper() or "IN"
     fx = _CURRENCY_FX_FROM_USD.get(currency, 1.0)
     country_factor = _COUNTRY_CPC_FACTOR.get(country, 0.65)
     cpc_obj_mult, cvr_obj_mult = _OBJECTIVE_MULTIPLIER.get(req.objective, (1.0, 1.0))
@@ -143,7 +143,7 @@ def simulate_ads_lead_forecast(
         est_cpc = base_cpc_usd * country_factor * cpc_obj_mult * fx
         est_ctr = base_ctr_pct
         est_cvr = base_cvr_pct * cvr_obj_mult
-        cal_note = f"{req.industry} ({country}) benchmark baseline"
+        cal_note = f"Estimated for {req.industry} in India"
 
         snap = live_snaps.get(plat)
         if snap and snap.clicks >= 15 and snap.spend > 0:
@@ -224,7 +224,7 @@ def simulate_ads_lead_forecast(
         cal_label = "Calibrated with Live Campaign Telemetry"
     else:
         cal_source = "industry_benchmark"
-        cal_label = f"{req.industry} ({country}) Industry Benchmarks"
+        cal_label = f"{req.industry} • INR Lead Estimate"
 
     blended_cpc = _round_money(monthly_budget / total_clicks_monthly, currency) if total_clicks_monthly > 0 else 0.0
     blended_ctr = round((total_clicks_monthly / total_impr_monthly) * 100.0, 2) if total_impr_monthly > 0 else 0.0
@@ -347,7 +347,7 @@ def simulate_ads_lead_forecast(
         )
 
     assumptions = [
-        f"Blended estimated CPC: {currency} {blended_cpc} across {req.platforms.upper()} ({country} market tier).",
+        f"Blended estimated CPC: {currency} {blended_cpc} across {req.platforms.upper()}.",
         f"Assumed landing conversion rate (CVR): {blended_cvr}% with {blended_ctr}% CTR for {req.objective} objective.",
         "Range reflects -30% conservative variance (cold-start/learning) to +32% optimistic variance (strong creative & page match).",
     ]
