@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Calculator,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -109,7 +110,7 @@ export function AdsWorkspace({
   onUnauthorized,
 }: AdsWorkspaceProps) {
   const [accountsModalOpen, setAccountsModalOpen] = useState(false);
-  const [adsView, setAdsView] = useState<"overview" | "campaign" | "new">(
+  const [adsView, setAdsView] = useState<"overview" | "simulator" | "campaign" | "new">(
     showNewForm ? "new" : activeCampaign ? "campaign" : "overview"
   );
   const [portfolioOverview, setPortfolioOverview] = useState<AdsPortfolioOverview | null>(null);
@@ -187,15 +188,26 @@ export function AdsWorkspace({
     void refreshOverview();
   }, [refreshOverview, activeCampaign?.campaign_id, activeCampaign?.updated_at]);
 
+  const prevCampaignIdRef = useRef<string | undefined>(activeCampaign?.campaign_id);
+  const prevShowNewFormRef = useRef<boolean>(showNewForm);
+
   useEffect(() => {
-    if (showNewForm) {
+    if (showNewForm && !prevShowNewFormRef.current) {
       setAdsView("new");
-    } else if (activeCampaign) {
-      setAdsView("campaign");
-    } else {
-      setAdsView("overview");
+    } else if (!showNewForm && prevShowNewFormRef.current && adsView === "new") {
+      setAdsView(activeCampaign ? "campaign" : "overview");
     }
-  }, [showNewForm, activeCampaign?.campaign_id]);
+    prevShowNewFormRef.current = showNewForm;
+  }, [showNewForm, adsView, activeCampaign]);
+
+  useEffect(() => {
+    if (activeCampaign?.campaign_id && activeCampaign.campaign_id !== prevCampaignIdRef.current) {
+      setAdsView("campaign");
+    } else if (!activeCampaign?.campaign_id && prevCampaignIdRef.current && adsView === "campaign") {
+      setAdsView(showNewForm ? "new" : "overview");
+    }
+    prevCampaignIdRef.current = activeCampaign?.campaign_id;
+  }, [activeCampaign?.campaign_id, adsView, showNewForm]);
 
   // Live 60s background refresh so automated monitoring updates appear interactively
   useEffect(() => {
@@ -481,6 +493,22 @@ export function AdsWorkspace({
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setAdsView("simulator");
+              onDismissNewForm?.();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              adsView === "simulator"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Calculator className="h-3.5 w-3.5 text-indigo-600" />
+            Lead Simulator
+          </button>
+
           {activeCampaign && (
             <button
               type="button"
@@ -585,6 +613,11 @@ export function AdsWorkspace({
             onRequestNewCampaign?.();
           }}
         />
+      )}
+
+      {/* Dedicated Ad Spend & Lead Estimation Simulator Tab */}
+      {adsView === "simulator" && (
+        <AdLeadSimulator campaign={activeCampaign} />
       )}
 
       {/* New Automation Campaign Form */}
@@ -966,9 +999,18 @@ export function AdsWorkspace({
                     {" "}
                     (mid {Math.round(activeCampaign.unit_economics.lead_simulation.estimated_leads_monthly.expected)})
                   </div>
-                  <div className="mt-0.5 text-[11px] text-indigo-800">
-                    Est. CPL: {activeCampaign.unit_economics.currency}{" "}
-                    {activeCampaign.unit_economics.lead_simulation.estimated_cpl.expected} • Use simulator below to test budget changes.
+                  <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-800">
+                    <span>
+                      Est. CPL: {activeCampaign.unit_economics.currency}{" "}
+                      {activeCampaign.unit_economics.lead_simulation.estimated_cpl.expected}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAdsView("simulator")}
+                      className="font-semibold text-indigo-700 underline hover:text-indigo-950"
+                    >
+                      Open Lead Simulator →
+                    </button>
                   </div>
                 </div>
               )}
@@ -1053,9 +1095,6 @@ export function AdsWorkspace({
               )}
             </section>
           </div>
-
-          {/* Interactive Spend-to-Lead Simulator (calibrated with campaign settings & live snapshots) */}
-          <AdLeadSimulator campaign={activeCampaign} />
 
           {/* 2. Generated & Uploaded Image & Video Studio */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
