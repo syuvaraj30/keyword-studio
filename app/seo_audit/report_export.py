@@ -3,67 +3,133 @@
 from __future__ import annotations
 
 import html
+import re
 from datetime import datetime
+from typing import Optional
 
 from app.seo_audit.models import AuditCategoryScore, SeoAuditResult
 
-# Translate technical SEO category names/keys into plain English
-_CATEGORY_PLAIN: dict[str, tuple[str, str]] = {
+# Translate technical SEO category names/keys into plain English:
+# (short_chart_label, plain_question_title, simple_description)
+_CATEGORY_PLAIN_META: dict[str, tuple[str, str, str]] = {
     "crawlability": (
+        "Google Access",
         "Can Google Find & Read Your Site?",
         "Checks whether search engines can easily discover and read all of your pages.",
     ),
     "technical": (
+        "Site Setup & Links",
         "Website Setup & Clean Links",
         "Checks behind-the-scenes setup like redirects, broken pages, and duplicate URLs.",
     ),
     "on_page": (
+        "Titles & Headings",
         "Are Your Page Titles & Headings Clear?",
         "Checks if every page clearly tells both visitors and Google what your business offers.",
     ),
     "content": (
+        "Content & Trust",
         "Does Your Content Build Customer Trust?",
         "Checks depth, clarity, and real-world trust signals that turn visitors into inquiries.",
     ),
     "performance": (
+        "Loading Speed",
         "Does Your Website Load Fast?",
         "Faster websites keep visitors engaged instead of hitting the back button.",
     ),
     "security": (
+        "Safety & Padlock",
         "Is Your Website Safe & Secure (HTTPS)?",
         "Checks the browser padlock and security protections that protect visitor trust.",
     ),
     "schema": (
+        "Google Business Info",
         "Does Google Understand Your Business Details?",
         "Structured business tags that help Google show rich details about your company.",
     ),
     "ai_readiness": (
+        "AI Search Readiness",
         "Can AI Assistants (ChatGPT / Gemini) Recommend You?",
         "Checks whether modern AI search tools can read and cite your website cleanly.",
+    ),
+    "images": (
+        "Image Labels",
+        "Are Your Images Described for Google?",
+        "Checks if website photos carry short descriptions (alt text) and load smoothly.",
     ),
 }
 
 
-def _plain_category(cat: AuditCategoryScore) -> tuple[str, str]:
+def _category_meta(cat: AuditCategoryScore) -> tuple[str, str, str]:
     key = cat.key.lower().strip()
-    if key in _CATEGORY_PLAIN:
-        return _CATEGORY_PLAIN[key]
+    if key in _CATEGORY_PLAIN_META:
+        return _CATEGORY_PLAIN_META[key]
     name_low = cat.name.lower()
     if "crawl" in name_low or "index" in name_low:
-        return _CATEGORY_PLAIN["crawlability"]
-    if "on-page" in name_low or "on_page" in name_low or "meta" in name_low:
-        return _CATEGORY_PLAIN["on_page"]
+        return _CATEGORY_PLAIN_META["crawlability"]
+    if "tech" in name_low or "link" in name_low:
+        return _CATEGORY_PLAIN_META["technical"]
+    if "on-page" in name_low or "on_page" in name_low or "meta" in name_low or "title" in name_low:
+        return _CATEGORY_PLAIN_META["on_page"]
     if "content" in name_low or "eeat" in name_low or "e-e-a-t" in name_low:
-        return _CATEGORY_PLAIN["content"]
+        return _CATEGORY_PLAIN_META["content"]
     if "speed" in name_low or "perf" in name_low:
-        return _CATEGORY_PLAIN["performance"]
+        return _CATEGORY_PLAIN_META["performance"]
     if "sec" in name_low or "tls" in name_low or "transport" in name_low:
-        return _CATEGORY_PLAIN["security"]
+        return _CATEGORY_PLAIN_META["security"]
     if "schema" in name_low or "struct" in name_low:
-        return _CATEGORY_PLAIN["schema"]
+        return _CATEGORY_PLAIN_META["schema"]
     if "ai" in name_low or "geo" in name_low:
-        return _CATEGORY_PLAIN["ai_readiness"]
-    return (cat.name, "Measures an important part of how search engines evaluate your website.")
+        return _CATEGORY_PLAIN_META["ai_readiness"]
+    if "image" in name_low or "media" in name_low:
+        return _CATEGORY_PLAIN_META["images"]
+    return (
+        cat.name[:22],
+        cat.name,
+        "Measures an important part of how search engines evaluate your website.",
+    )
+
+
+def _plain_category(cat: AuditCategoryScore) -> tuple[str, str]:
+    _, title, desc = _category_meta(cat)
+    return (title, desc)
+
+
+def _plain_category_short(cat: AuditCategoryScore) -> str:
+    short, _, _ = _category_meta(cat)
+    return short
+
+
+def resolve_audit_business_name(
+    audit: SeoAuditResult,
+    run_business_name: Optional[str] = None,
+) -> str:
+    """Resolve a clean human-readable business name (never returning a raw URL/www domain if avoidable)."""
+    generic_titles = {"home", "homepage", "welcome", "index", "untitled", "untitled page", "404"}
+    if audit.business_name and audit.business_name.strip():
+        cand = audit.business_name.strip()
+        if not cand.lower().startswith(("http://", "https://", "www.")) and "." not in cand:
+            return cand
+    if run_business_name and run_business_name.strip():
+        return run_business_name.strip()
+    if audit.pages and audit.pages[0].title:
+        raw_title = audit.pages[0].title.strip()
+        for sep in ("|", "—", "–", " - ", ":"):
+            if sep in raw_title:
+                parts = [p.strip() for p in raw_title.split(sep) if p.strip()]
+                # Prefer the non-generic brand segment (often first or last)
+                for candidate in (parts[0], parts[-1]):
+                    if candidate.lower() not in generic_titles and len(candidate) <= 50:
+                        return candidate
+        if raw_title.lower() not in generic_titles and len(raw_title) <= 50:
+            return raw_title
+
+    host = re.sub(r"^https?://", "", (audit.domain or audit.url or "").strip().lower())
+    host = host.split("/")[0]
+    host = re.sub(r"^www\.", "", host)
+    stem = host.split(".")[0] if host else "Website"
+    cleaned = re.sub(r"[-_]+", " ", stem).strip()
+    return cleaned.title() if cleaned else "Business Website"
 
 
 def _score_color(score: int) -> tuple[str, str, str]:
@@ -93,9 +159,14 @@ def _format_audit_date(iso: str) -> str:
         return iso[:10]
 
 
-def render_seo_audit_visual_html(audit: SeoAuditResult) -> str:
+def render_seo_audit_visual_html(
+    audit: SeoAuditResult,
+    *,
+    business_name: Optional[str] = None,
+) -> str:
     """Render a clean, spacious, beginner-friendly HTML report with inline SVG visuals."""
     esc = html.escape
+    biz = resolve_audit_business_name(audit, business_name)
     accent, accent_bg, plain_verdict = _score_color(audit.health_score)
     date_label = _format_audit_date(audit.audited_at)
 
@@ -245,7 +316,7 @@ def render_seo_audit_visual_html(audit: SeoAuditResult) -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Website Health &amp; SEO Report — {esc(audit.domain)}</title>
+  <title>Website Health &amp; SEO Report — {esc(biz)}</title>
   <style>
     * {{ box-sizing: border-box; }}
     body {{
@@ -357,14 +428,14 @@ def render_seo_audit_visual_html(audit: SeoAuditResult) -> str:
 <body>
   <div class="wrap">
     <div class="toolbar">
-      <span>Plain-English Website Health &amp; SEO Report for <strong>{esc(audit.domain)}</strong></span>
+      <span>Plain-English Website Health &amp; SEO Report for <strong>{esc(biz)}</strong></span>
       <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
     </div>
 
     <header class="hero">
       <div style="flex:1;min-width:260px;">
         <div class="hero-tag">Website Health &amp; Google Visibility Report</div>
-        <h1>{esc(audit.domain)}</h1>
+        <h1>{esc(biz)}</h1>
         <div class="hero-meta">
           {esc(audit.business_type)} &bull; {audit.pages_crawled} page(s) reviewed &bull; Checked on {esc(date_label)}
         </div>

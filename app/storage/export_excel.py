@@ -18,7 +18,11 @@ from app.ads.models import AdLeadSimulationRequest
 from app.ads.simulator import simulate_ads_lead_forecast
 from app.decision_report import build_decision_report
 from app.seo_audit.models import SeoAuditResult
-from app.seo_audit.report_export import _plain_category
+from app.seo_audit.report_export import (
+    _plain_category,
+    _plain_category_short,
+    resolve_audit_business_name,
+)
 from app.models import (
     KeywordSearchOutput,
     RecommendedChannel,
@@ -868,23 +872,53 @@ def export_ads_campaign_excel(campaign: AdCampaignWorkspace) -> bytes:
     return buf.getvalue()
 
 
-def export_seo_audit_excel(audit: SeoAuditResult) -> bytes:
+def _seo_health_badge(score: int) -> tuple[str, PatternFill, Font]:
+    if score >= 80:
+        return (
+            "Strong (Healthy)",
+            _EMERALD_SOFT,
+            Font(name="Calibri", size=10, bold=True, color="065F46"),
+        )
+    if score >= 60:
+        return (
+            "Good (Minor Fixes)",
+            _CALLOUT_FILL,
+            Font(name="Calibri", size=10, bold=True, color="3730A3"),
+        )
+    if score >= 40:
+        return (
+            "Needs Attention",
+            _AMBER_SOFT,
+            Font(name="Calibri", size=10, bold=True, color="92400E"),
+        )
+    return (
+        "Needs Urgent Fix",
+        PatternFill("solid", fgColor="FFF1F2"),
+        Font(name="Calibri", size=10, bold=True, color="BE123C"),
+    )
+
+
+def export_seo_audit_excel(
+    audit: SeoAuditResult,
+    *,
+    business_name: Optional[str] = None,
+) -> bytes:
     """Build a simple, visual, beginner-friendly SEO Audit Excel (.xlsx) workbook."""
     wb = Workbook()
-    biz = audit.domain or "Your Website"
+    biz = resolve_audit_business_name(audit, business_name)
     today = datetime.now(timezone.utc).strftime("%b %d, %Y")
 
-    # Sheet 1: Simple SEO Health Summary + Chart
+    # Sheet 1: Simple SEO Health Summary + Visual Charts
     ws = wb.active
     ws.title = "Website Health Summary"
     _apply_banner(
         ws,
         business_name=biz,
-        title="SIMPLE WEBSITE HEALTH & SEO REPORT",
-        subtitle=f"Website: {audit.url}  •  Business Type: {audit.business_type}  •  Pages Checked: {audit.pages_crawled}  •  Date: {today}",
+        title="WEBSITE HEALTH & SEO REPORT",
+        subtitle=f"Prepared for {biz}  •  Business Type: {audit.business_type}  •  Pages Checked: {audit.pages_crawled}  •  Date: {today}",
         intro=(
-            "Plain-English Summary: This report shows how easily Google and customers can find, trust, and use "
-            f"{biz}—without complicated SEO jargon."
+            f"Plain-English Guide for {biz}: Each score below runs from 0 to 100 (80+ means Strong). "
+            "Focus first on any area marked Needs Urgent Fix or Needs Attention."
         ),
         max_col=6,
     )
@@ -892,7 +926,7 @@ def export_seo_audit_excel(audit: SeoAuditResult) -> bytes:
     kpis = [
         ("A", "B", "Overall Website Score", f"{audit.health_score}/100", f"Rating: {audit.health_grade}"),
         ("C", "D", "Customer Trust Score", f"{audit.eeat.overall_eeat}/100", "Experience, Expertise & Trust"),
-        ("E", "F", "Pages Checked", f"{audit.pages_crawled}", f"Google Site Map: {'Yes' if audit.ai_readiness.sitemap_present else 'Missing'}"),
+        ("E", "F", "Pages Checked", f"{audit.pages_crawled}", f"Google Site Map: {'Found' if audit.ai_readiness.sitemap_present else 'Missing'}"),
     ]
     ws.row_dimensions[6].height = 18
     ws.row_dimensions[7].height = 24
@@ -916,59 +950,115 @@ def export_seo_audit_excel(audit: SeoAuditResult) -> bytes:
                 ws[f"{col_let}{r}"].border = _CARD_BORDER
 
     # Verdict + Biggest Opportunity
-    ws.row_dimensions[10].height = 30
+    ws.row_dimensions[10].height = 36
     ws.merge_cells("A10:F10")
-    ws["A10"].value = f"What This Means: {audit.executive_verdict}"
+    ws["A10"].value = f"What This Means for {biz}: {audit.executive_verdict}"
     ws["A10"].font = Font(name="Calibri", size=10, color="0F172A")
     ws["A10"].fill = _SECTION_FILL
     ws["A10"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
 
-    ws.row_dimensions[11].height = 26
+    ws.row_dimensions[11].height = 28
     ws.merge_cells("A11:F11")
     ws["A11"].value = f"#1 Biggest Opportunity: {audit.biggest_lever}"
     ws["A11"].font = Font(name="Calibri", size=10, bold=True, color="92400E")
     ws["A11"].fill = _AMBER_SOFT
     ws["A11"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
 
-    # Category Breakdown Table + Bar Chart
-    _style_table_header(ws, 13, ["Website Area (Plain English)", "Score (0-100)", "Status", "What This Checks"])
+    # Category Breakdown Table + Clear Column Chart (0-100 scale + Goal 80 + Value Labels)
+    _style_table_header(
+        ws,
+        13,
+        ["Website Area", "Your Score (0–100)", "Target Goal", "Health Rating", "What This Means for Your Business", "Checks"],
+    )
     for idx, cat in enumerate(audit.categories, start=14):
-        c_title, c_desc = _plain_category(cat)
-        p_label, p_fill, p_font = _priority_label(cat.score)
-        ws.row_dimensions[idx].height = 26
-        ws.cell(row=idx, column=1, value=c_title).font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        short_label = _plain_category_short(cat)
+        _, c_desc = _plain_category(cat)
+        h_label, h_fill, h_font = _seo_health_badge(cat.score)
+        ws.row_dimensions[idx].height = 28
+        ws.cell(row=idx, column=1, value=short_label).font = Font(name="Calibri", size=10, bold=True, color="0F172A")
         c_sc = ws.cell(row=idx, column=2, value=cat.score)
-        c_sc.alignment = Alignment(horizontal="right", vertical="center")
-        c_st = ws.cell(row=idx, column=3, value=p_label.split(" (")[0])
-        c_st.fill = p_fill
-        c_st.font = p_font
+        c_sc.alignment = Alignment(horizontal="center", vertical="center")
+        c_sc.font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        c_tgt = ws.cell(row=idx, column=3, value=80)
+        c_tgt.alignment = Alignment(horizontal="center", vertical="center")
+        c_tgt.font = Font(name="Calibri", size=10, color="64748B")
+        c_st = ws.cell(row=idx, column=4, value=h_label)
+        c_st.fill = h_fill
+        c_st.font = h_font
         c_st.alignment = Alignment(horizontal="center", vertical="center")
-        c_ds = ws.cell(row=idx, column=4, value=c_desc)
+        ws.merge_cells(start_row=idx, start_column=5, end_row=idx, end_column=6)
+        c_ds = ws.cell(row=idx, column=5, value=c_desc)
         c_ds.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-        for ci in range(1, 5):
+        for ci in range(1, 7):
             ws.cell(row=idx, column=ci).border = _THIN_BORDER
 
     if audit.categories:
         end_row = 13 + len(audit.categories)
         chart = BarChart()
-        chart.type = "bar"
+        chart.type = "col"
+        chart.grouping = "clustered"
+        chart.overlap = -15
         chart.style = 10
-        chart.title = f"{biz} — Website Health Breakdown (0–100)"
-        chart.y_axis.title = "Website Area"
-        chart.x_axis.title = "Score"
-        chart.legend = None
-        chart.width = 18
-        chart.height = 9
-        chart.add_data(Reference(ws, min_col=2, min_row=13, max_row=end_row), titles_from_data=True)
+        chart.title = f"{biz} — Website Score vs. Target Goal (80/100)"
+        chart.y_axis.title = "Score (Out of 100)"
+        chart.x_axis.title = "Website Area"
+        chart.y_axis.scaling.min = 0
+        chart.y_axis.scaling.max = 100
+        chart.y_axis.majorUnit = 20
+        chart.width = 21
+        chart.height = 10
+        chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=13, max_row=end_row), titles_from_data=True)
         chart.set_categories(Reference(ws, min_col=1, min_row=14, max_row=end_row))
+        chart.dataLabels = DataLabelList()
+        chart.dataLabels.showVal = True
         ws.add_chart(chart, f"A{end_row + 2}")
 
-    ws.column_dimensions["A"].width = 36
-    ws.column_dimensions["B"].width = 16
-    ws.column_dimensions["C"].width = 20
-    ws.column_dimensions["D"].width = 48
-    ws.column_dimensions["E"].width = 16
-    ws.column_dimensions["F"].width = 16
+        # 4-Part Customer Trust Score Table + Chart placed cleanly below the first chart
+        trust_start = end_row + 23
+        _style_table_header(ws, trust_start, ["Customer Trust Area", "Score (0–100)", "Rating"])
+        trust_rows = [
+            ("Real-World Experience", audit.eeat.experience),
+            ("Subject Expertise", audit.eeat.expertise),
+            ("Reputation & Authority", audit.eeat.authoritativeness),
+            ("Trust & Safety", audit.eeat.trustworthiness),
+        ]
+        for offset, (t_lbl, t_val) in enumerate(trust_rows, start=1):
+            r = trust_start + offset
+            ws.row_dimensions[r].height = 22
+            t_badge, t_fill, t_font = _seo_health_badge(t_val)
+            ws.cell(row=r, column=1, value=t_lbl).font = Font(name="Calibri", size=10, bold=True)
+            c_tv = ws.cell(row=r, column=2, value=t_val)
+            c_tv.alignment = Alignment(horizontal="center", vertical="center")
+            c_tb = ws.cell(row=r, column=3, value=t_badge)
+            c_tb.fill = t_fill
+            c_tb.font = t_font
+            c_tb.alignment = Alignment(horizontal="center", vertical="center")
+            for ci in range(1, 4):
+                ws.cell(row=r, column=ci).border = _THIN_BORDER
+
+        trust_chart = BarChart()
+        trust_chart.type = "col"
+        trust_chart.style = 11
+        trust_chart.title = f"{biz} — Customer Trust Breakdown (0–100)"
+        trust_chart.y_axis.title = "Score (Out of 100)"
+        trust_chart.y_axis.scaling.min = 0
+        trust_chart.y_axis.scaling.max = 100
+        trust_chart.y_axis.majorUnit = 20
+        trust_chart.legend = None
+        trust_chart.width = 14
+        trust_chart.height = 7.5
+        trust_chart.add_data(Reference(ws, min_col=2, min_row=trust_start, max_row=trust_start + 4), titles_from_data=True)
+        trust_chart.set_categories(Reference(ws, min_col=1, min_row=trust_start + 1, max_row=trust_start + 4))
+        trust_chart.dataLabels = DataLabelList()
+        trust_chart.dataLabels.showVal = True
+        ws.add_chart(trust_chart, f"D{trust_start}")
+
+    ws.column_dimensions["A"].width = 24
+    ws.column_dimensions["B"].width = 18
+    ws.column_dimensions["C"].width = 14
+    ws.column_dimensions["D"].width = 20
+    ws.column_dimensions["E"].width = 28
+    ws.column_dimensions["F"].width = 28
 
     # Sheet 2: Simple Fix Checklist
     ws_act = wb.create_sheet("Top Fixes Checklist")

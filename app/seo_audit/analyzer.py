@@ -1607,6 +1607,7 @@ async def run_deterministic_seo_audit(
     return {
         "url": safe_url,
         "domain": domain,
+        "business_name": inferred_name,
         "health_score": health_score,
         "health_grade": health_grade,
         "business_type": business_type,

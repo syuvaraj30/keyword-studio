@@ -162,6 +162,7 @@ class SeoAuditResult(BaseModel):
 
     audit_id: str = Field(default_factory=lambda: str(uuid4()))
     run_id: Optional[str] = None
+    business_name: Optional[str] = None
     url: str
     domain: str
     audited_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())

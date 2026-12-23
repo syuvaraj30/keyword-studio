@@ -150,6 +150,7 @@ async def synthesize_seo_audit(
 
     return SeoAuditResult(
         run_id=run_id,
+        business_name=raw_audit.get("business_name"),
         url=raw_audit["url"],
         domain=raw_audit["domain"],
         health_score=raw_audit["health_score"],

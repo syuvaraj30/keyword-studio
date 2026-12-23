@@ -15,7 +15,10 @@ import httpx
 from app.config import Settings
 from app.seo_audit.ai_synthesis import synthesize_seo_audit
 from app.seo_audit.analyzer import run_deterministic_seo_audit
-from app.seo_audit.report_export import render_seo_audit_visual_html
+from app.seo_audit.report_export import (
+    render_seo_audit_visual_html,
+    resolve_audit_business_name,
+)
 from app.storage.export_excel import export_seo_audit_excel
 from app.seo_audit.models import (
     SeoAuditJobStatus,
@@ -230,31 +233,45 @@ async def export_seo_audit(
     audit_id: UUID,
     format: Literal["html", "xlsx", "md", "json"] = Query(default="html"),
     store: SeoAuditStore = Depends(_get_audit_store),
+    db_store: DatabaseStore = Depends(_get_db),
 ) -> Response:
     audit = await store.get_audit(str(audit_id))
     if audit is None:
         raise HTTPException(status_code=404, detail="SEO audit not found.")
-    safe_domain = "".join(c if c.isalnum() or c in "-_." else "_" for c in audit.domain)[:50]
+    run_biz_name: Optional[str] = None
+    if audit.run_id:
+        try:
+            linked_run = await db_store.get_run(audit.run_id)
+            if linked_run:
+                run_biz_name = linked_run.business_name
+        except Exception:
+            run_biz_name = None
+
+    biz_name = resolve_audit_business_name(audit, run_biz_name)
+    safe_biz = "_".join(
+        "".join(c if c.isalnum() or c in "-_ " else " " for c in biz_name).split()
+    )[:50] or "Business_SEO"
+
     if format == "xlsx":
         return Response(
-            content=export_seo_audit_excel(audit),
+            content=export_seo_audit_excel(audit, business_name=biz_name),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{safe_domain}_seo_health_report.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_SEO_Report.xlsx"'},
         )
     if format == "html":
         return Response(
-            content=render_seo_audit_visual_html(audit),
+            content=render_seo_audit_visual_html(audit, business_name=biz_name),
             media_type="text/html; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{safe_domain}_seo_health_report.html"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_SEO_Report.html"'},
         )
     if format == "json":
         return Response(
             content=audit.model_dump_json(indent=2),
             media_type="application/json; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{safe_domain}_audit-data.json"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_audit_data.json"'},
         )
     return Response(
         content=_render_markdown_report(audit),
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{safe_domain}_FULL-AUDIT-REPORT.md"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_biz}_SEO_Report.md"'},
     )

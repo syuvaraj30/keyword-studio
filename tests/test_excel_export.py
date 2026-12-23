@@ -290,8 +290,9 @@ class TestExcelExport(unittest.IsolatedAsyncioTestCase):
                 audit_store = SeoAuditStore(db_path)
                 sample_audit = SeoAuditResult(
                     audit_id="123e4567-e89b-12d3-a456-426614174333",
-                    url="https://aaravdentalstudio.in",
-                    domain="aaravdentalstudio.in",
+                    business_name="Aarav Dental Studio",
+                    url="https://www.aaravdentalstudio.in",
+                    domain="www.aaravdentalstudio.in",
                     health_score=78,
                     health_grade="Good",
                     business_type="Dental Clinic",
@@ -346,17 +347,24 @@ class TestExcelExport(unittest.IsolatedAsyncioTestCase):
 
                 html_doc = render_seo_audit_visual_html(sample_audit)
                 self.assertIn("Can Google Find &amp; Read Your Site?", html_doc)
+                self.assertIn("Aarav Dental Studio", html_doc)
                 self.assertIn("<svg", html_doc)
 
                 xlsx_audit = export_seo_audit_excel(sample_audit)
                 wb_audit = load_workbook(io.BytesIO(xlsx_audit))
                 self.assertIn("Website Health Summary", wb_audit.sheetnames)
-                self.assertGreaterEqual(len(wb_audit["Website Health Summary"]._charts), 1)
+                ws_summary = wb_audit["Website Health Summary"]
+                self.assertIn("AARAV DENTAL STUDIO", str(ws_summary["A1"].value))
+                self.assertEqual(ws_summary["D14"].value, "Strong (Healthy)")
+                self.assertEqual(len(ws_summary._charts), 2)
 
                 r4 = client.get(f"/api/v1/seo-audit/audits/{sample_audit.audit_id}/export?format=html")
                 self.assertEqual(r4.status_code, 200)
-                self.assertIn("aaravdentalstudio.in", r4.text)
+                self.assertIn("Aarav_Dental_Studio_SEO_Report.html", r4.headers["content-disposition"])
+                self.assertNotIn("www.", r4.headers["content-disposition"])
 
                 r5 = client.get(f"/api/v1/seo-audit/audits/{sample_audit.audit_id}/export?format=xlsx")
                 self.assertEqual(r5.status_code, 200)
                 self.assertIn("spreadsheetml.sheet", r5.headers["content-type"])
+                self.assertIn("Aarav_Dental_Studio_SEO_Report.xlsx", r5.headers["content-disposition"])
+                self.assertNotIn("www.", r5.headers["content-disposition"])
