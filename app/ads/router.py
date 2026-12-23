@@ -53,7 +53,6 @@ from app.ads.publishers import (
 from app.ads.store import AdsStore
 from app.config import Settings
 from app.storage.db import DatabaseStore
-from app.storage.export_excel import export_ads_campaign_excel
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +315,8 @@ async def export_ad_campaign_excel_report(
     campaign_id: UUID,
     store: AdsStore = Depends(_get_ads_store),
 ) -> Response:
+    from app.storage.export_excel import export_ads_campaign_excel
+
     camp = await store.get_campaign(str(campaign_id))
     if camp is None:
         raise HTTPException(status_code=404, detail="Ad campaign not found.")

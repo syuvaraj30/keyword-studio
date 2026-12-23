@@ -19,8 +19,6 @@ from app.seo_audit.report_export import (
     render_seo_audit_visual_html,
     resolve_audit_business_name,
 )
-from app.storage.export_excel import export_seo_audit_excel
-from app.storage.export_pdf import export_seo_audit_pdf
 from app.seo_audit.models import (
     SeoAuditJobStatus,
     SeoAuditRequest,
@@ -254,12 +252,16 @@ async def export_seo_audit(
     )[:50] or "Business_SEO"
 
     if format == "pdf":
+        from app.storage.export_pdf import export_seo_audit_pdf
+
         return Response(
             content=export_seo_audit_pdf(audit, business_name=biz_name),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{safe_biz}_SEO_Report.pdf"'},
         )
     if format == "xlsx":
+        from app.storage.export_excel import export_seo_audit_excel
+
         return Response(
             content=export_seo_audit_excel(audit, business_name=biz_name),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

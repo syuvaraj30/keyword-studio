@@ -33,8 +33,6 @@ from app.marketing.models import (
 from app.marketing.store import MarketingStore
 from app.marketing.web_intel import run_live_internet_intelligence
 from app.storage.db import DatabaseStore
-from app.storage.export_excel import export_marketing_excel
-from app.storage.export_pdf import export_marketing_pdf
 
 marketing_router = APIRouter(prefix="/api/v1/marketing", tags=["AI Marketing OS"])
 
@@ -281,12 +279,16 @@ async def export_marketing_playbook(
         "".join(c if c.isalnum() or c in "-_ " else " " for c in ws.context.business_name).split()
     )[:50] or "Business_Growth"
     if format == "pdf":
+        from app.storage.export_pdf import export_marketing_pdf
+
         return Response(
             content=export_marketing_pdf(ws),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Plan.pdf"'},
         )
     if format == "xlsx":
+        from app.storage.export_excel import export_marketing_excel
+
         return Response(
             content=export_marketing_excel(ws),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -70,10 +70,6 @@ from app.seo_outreach.service import (
     verify_published_backlink,
 )
 from app.storage.db import DatabaseStore
-from app.storage.export_excel import (
-    export_research_excel,
-)
-from app.storage.export_pdf import export_research_pdf
 from app.storage.export import (
     export_decision_report_csv,
     export_decision_report_html,
@@ -321,7 +317,7 @@ def resolve_serp_provider(
     return NoSerpProvider()
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check(settings: Settings = Depends(get_settings)) -> dict[str, object]:
     return {
         "status": "ok",
@@ -681,12 +677,16 @@ async def export_run_decision_report(
         "".join(c if c.isalnum() or c in "-_ " else " " for c in run.business_name).split()
     )[:50] or "Business"
     if format == "pdf":
+        from app.storage.export_pdf import export_research_pdf
+
         return Response(
             content=export_research_pdf(run),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.pdf"'},
         )
     if format == "xlsx":
+        from app.storage.export_excel import export_research_excel
+
         return Response(
             content=export_research_excel(run),
             media_type=_XLSX_MEDIA_TYPE,
@@ -719,12 +719,16 @@ async def export_research_run(
         "".join(c if c.isalnum() or c in "-_ " else " " for c in run.business_name).split()
     )[:50] or "Business"
     if format == "pdf":
+        from app.storage.export_pdf import export_research_pdf
+
         return Response(
             content=export_research_pdf(run),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.pdf"'},
         )
     if format == "xlsx":
+        from app.storage.export_excel import export_research_excel
+
         return Response(
             content=export_research_excel(run),
             media_type=_XLSX_MEDIA_TYPE,
