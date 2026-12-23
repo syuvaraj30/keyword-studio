@@ -10,6 +10,8 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileSpreadsheet,
+  FileText,
   Globe,
   Loader2,
   ShieldCheck,
@@ -399,11 +401,25 @@ export function SeoAuditTab({ run, onUnauthorized }: SeoAuditTabProps) {
 
               <div className="flex shrink-0 flex-wrap gap-2">
                 <a
+                  href={getSeoAuditExportUrl(activeAudit.audit_id, "html")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Visual Report (.html / PDF)
+                </a>
+                <a
+                  href={getSeoAuditExportUrl(activeAudit.audit_id, "xlsx")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Excel Report (.xlsx)
+                </a>
+                <a
                   href={getSeoAuditExportUrl(activeAudit.audit_id, "md")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Audit Report (.md)
+                  .md
                 </a>
                 <a
                   href={getSeoAuditExportUrl(activeAudit.audit_id, "json")}

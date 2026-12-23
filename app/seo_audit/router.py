@@ -15,6 +15,8 @@ import httpx
 from app.config import Settings
 from app.seo_audit.ai_synthesis import synthesize_seo_audit
 from app.seo_audit.analyzer import run_deterministic_seo_audit
+from app.seo_audit.report_export import render_seo_audit_visual_html
+from app.storage.export_excel import export_seo_audit_excel
 from app.seo_audit.models import (
     SeoAuditJobStatus,
     SeoAuditRequest,
@@ -226,13 +228,25 @@ async def delete_seo_audit(
 @seo_audit_router.get("/audits/{audit_id}/export")
 async def export_seo_audit(
     audit_id: UUID,
-    format: Literal["md", "json"] = Query(default="md"),
+    format: Literal["html", "xlsx", "md", "json"] = Query(default="html"),
     store: SeoAuditStore = Depends(_get_audit_store),
 ) -> Response:
     audit = await store.get_audit(str(audit_id))
     if audit is None:
         raise HTTPException(status_code=404, detail="SEO audit not found.")
     safe_domain = "".join(c if c.isalnum() or c in "-_." else "_" for c in audit.domain)[:50]
+    if format == "xlsx":
+        return Response(
+            content=export_seo_audit_excel(audit),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{safe_domain}_seo_health_report.xlsx"'},
+        )
+    if format == "html":
+        return Response(
+            content=render_seo_audit_visual_html(audit),
+            media_type="text/html; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{safe_domain}_seo_health_report.html"'},
+        )
     if format == "json":
         return Response(
             content=audit.model_dump_json(indent=2),

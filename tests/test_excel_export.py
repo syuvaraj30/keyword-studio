@@ -19,6 +19,17 @@ from app.ads.models import (
 )
 from app.ads.store import AdsStore
 from app.main import app
+from app.seo_audit.models import (
+    ActionPlanItem,
+    AiReadinessAuditSummary,
+    AuditCategoryScore,
+    EeatScoreBreakdown,
+    PageAuditSnapshot,
+    SeoAuditResult,
+    TransportAuditSummary,
+)
+from app.seo_audit.report_export import render_seo_audit_visual_html
+from app.seo_audit.store import SeoAuditStore
 from app.models import (
     BusinessInfoInput,
     CompetitionLevel,
@@ -36,7 +47,11 @@ from app.models import (
     StrategySummary,
 )
 from app.storage.db import DatabaseStore
-from app.storage.export_excel import export_ads_campaign_excel, export_research_excel
+from app.storage.export_excel import (
+    export_ads_campaign_excel,
+    export_research_excel,
+    export_seo_audit_excel,
+)
 
 
 def _sample_research_output() -> KeywordSearchOutput:
@@ -271,3 +286,77 @@ class TestExcelExport(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r3.status_code, 200)
                 wb3 = load_workbook(io.BytesIO(r3.content))
                 self.assertIn("Ads & Lead Forecast", wb3.sheetnames)
+
+                audit_store = SeoAuditStore(db_path)
+                sample_audit = SeoAuditResult(
+                    audit_id="123e4567-e89b-12d3-a456-426614174333",
+                    url="https://aaravdentalstudio.in",
+                    domain="aaravdentalstudio.in",
+                    health_score=78,
+                    health_grade="Good",
+                    business_type="Dental Clinic",
+                    executive_verdict="Your website has a solid foundation with clear service pages.",
+                    biggest_lever="Add missing image descriptions and a sitemap.",
+                    pages_crawled=4,
+                    categories=[
+                        AuditCategoryScore(
+                            key="crawlability",
+                            name="Crawlability & Indexation",
+                            weight=20,
+                            score=82,
+                            weighted_points=16.4,
+                        ),
+                        AuditCategoryScore(
+                            key="on_page",
+                            name="On-Page SEO",
+                            weight=20,
+                            score=74,
+                            weighted_points=14.8,
+                        ),
+                    ],
+                    pages=[
+                        PageAuditSnapshot(
+                            url="https://aaravdentalstudio.in/",
+                            status_code=200,
+                            title="Aarav Dental Studio | Home",
+                            response_time_ms=420,
+                            word_count=650,
+                        )
+                    ],
+                    transport=TransportAuditSummary(https_enforced=True),
+                    ai_readiness=AiReadinessAuditSummary(sitemap_present=True, sitemap_urls_count=4),
+                    eeat=EeatScoreBreakdown(
+                        experience=76,
+                        expertise=80,
+                        authoritativeness=70,
+                        trustworthiness=85,
+                        overall_eeat=78,
+                    ),
+                    action_plan=[
+                        ActionPlanItem(
+                            priority="High",
+                            phase="Quick Wins (Days 1-7)",
+                            title="Add descriptive titles to service pages",
+                            action="Update page titles so customers know your city and service.",
+                            verify_check="Check browser tab title on service pages.",
+                        )
+                    ],
+                )
+                await audit_store.save_audit(sample_audit)
+
+                html_doc = render_seo_audit_visual_html(sample_audit)
+                self.assertIn("Can Google Find &amp; Read Your Site?", html_doc)
+                self.assertIn("<svg", html_doc)
+
+                xlsx_audit = export_seo_audit_excel(sample_audit)
+                wb_audit = load_workbook(io.BytesIO(xlsx_audit))
+                self.assertIn("Website Health Summary", wb_audit.sheetnames)
+                self.assertGreaterEqual(len(wb_audit["Website Health Summary"]._charts), 1)
+
+                r4 = client.get(f"/api/v1/seo-audit/audits/{sample_audit.audit_id}/export?format=html")
+                self.assertEqual(r4.status_code, 200)
+                self.assertIn("aaravdentalstudio.in", r4.text)
+
+                r5 = client.get(f"/api/v1/seo-audit/audits/{sample_audit.audit_id}/export?format=xlsx")
+                self.assertEqual(r5.status_code, 200)
+                self.assertIn("spreadsheetml.sheet", r5.headers["content-type"])

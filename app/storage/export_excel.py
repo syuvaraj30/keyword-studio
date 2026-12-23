@@ -17,6 +17,8 @@ from app.ads.models import AdCampaignWorkspace
 from app.ads.models import AdLeadSimulationRequest
 from app.ads.simulator import simulate_ads_lead_forecast
 from app.decision_report import build_decision_report
+from app.seo_audit.models import SeoAuditResult
+from app.seo_audit.report_export import _plain_category
 from app.models import (
     KeywordSearchOutput,
     RecommendedChannel,
@@ -860,6 +862,140 @@ def export_ads_campaign_excel(campaign: AdCampaignWorkspace) -> bytes:
     ws_copy.column_dimensions["D"].width = 24
     ws_copy.column_dimensions["E"].width = 40
     ws_copy.column_dimensions["F"].width = 36
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def export_seo_audit_excel(audit: SeoAuditResult) -> bytes:
+    """Build a simple, visual, beginner-friendly SEO Audit Excel (.xlsx) workbook."""
+    wb = Workbook()
+    biz = audit.domain or "Your Website"
+    today = datetime.now(timezone.utc).strftime("%b %d, %Y")
+
+    # Sheet 1: Simple SEO Health Summary + Chart
+    ws = wb.active
+    ws.title = "Website Health Summary"
+    _apply_banner(
+        ws,
+        business_name=biz,
+        title="SIMPLE WEBSITE HEALTH & SEO REPORT",
+        subtitle=f"Website: {audit.url}  •  Business Type: {audit.business_type}  •  Pages Checked: {audit.pages_crawled}  •  Date: {today}",
+        intro=(
+            "Plain-English Summary: This report shows how easily Google and customers can find, trust, and use "
+            f"{biz}—without complicated SEO jargon."
+        ),
+        max_col=6,
+    )
+
+    kpis = [
+        ("A", "B", "Overall Website Score", f"{audit.health_score}/100", f"Rating: {audit.health_grade}"),
+        ("C", "D", "Customer Trust Score", f"{audit.eeat.overall_eeat}/100", "Experience, Expertise & Trust"),
+        ("E", "F", "Pages Checked", f"{audit.pages_crawled}", f"Google Site Map: {'Yes' if audit.ai_readiness.sitemap_present else 'Missing'}"),
+    ]
+    ws.row_dimensions[6].height = 18
+    ws.row_dimensions[7].height = 24
+    ws.row_dimensions[8].height = 18
+    for c_start, c_end, k_title, k_val, k_sub in kpis:
+        ws.merge_cells(f"{c_start}6:{c_end}6")
+        ws.merge_cells(f"{c_start}7:{c_end}7")
+        ws.merge_cells(f"{c_start}8:{c_end}8")
+        ws[f"{c_start}6"].value = k_title
+        ws[f"{c_start}6"].font = Font(name="Calibri", size=9, bold=True, color="4338CA")
+        ws[f"{c_start}6"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}7"].value = k_val
+        ws[f"{c_start}7"].font = Font(name="Calibri", size=15, bold=True, color="0F172A")
+        ws[f"{c_start}7"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c_start}8"].value = k_sub
+        ws[f"{c_start}8"].font = Font(name="Calibri", size=9, color="64748B")
+        ws[f"{c_start}8"].alignment = Alignment(horizontal="center", vertical="center")
+        for r in (6, 7, 8):
+            for col_let in (c_start, c_end):
+                ws[f"{col_let}{r}"].fill = _ZEBRA_FILL
+                ws[f"{col_let}{r}"].border = _CARD_BORDER
+
+    # Verdict + Biggest Opportunity
+    ws.row_dimensions[10].height = 30
+    ws.merge_cells("A10:F10")
+    ws["A10"].value = f"What This Means: {audit.executive_verdict}"
+    ws["A10"].font = Font(name="Calibri", size=10, color="0F172A")
+    ws["A10"].fill = _SECTION_FILL
+    ws["A10"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    ws.row_dimensions[11].height = 26
+    ws.merge_cells("A11:F11")
+    ws["A11"].value = f"#1 Biggest Opportunity: {audit.biggest_lever}"
+    ws["A11"].font = Font(name="Calibri", size=10, bold=True, color="92400E")
+    ws["A11"].fill = _AMBER_SOFT
+    ws["A11"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=True, indent=1)
+
+    # Category Breakdown Table + Bar Chart
+    _style_table_header(ws, 13, ["Website Area (Plain English)", "Score (0-100)", "Status", "What This Checks"])
+    for idx, cat in enumerate(audit.categories, start=14):
+        c_title, c_desc = _plain_category(cat)
+        p_label, p_fill, p_font = _priority_label(cat.score)
+        ws.row_dimensions[idx].height = 26
+        ws.cell(row=idx, column=1, value=c_title).font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        c_sc = ws.cell(row=idx, column=2, value=cat.score)
+        c_sc.alignment = Alignment(horizontal="right", vertical="center")
+        c_st = ws.cell(row=idx, column=3, value=p_label.split(" (")[0])
+        c_st.fill = p_fill
+        c_st.font = p_font
+        c_st.alignment = Alignment(horizontal="center", vertical="center")
+        c_ds = ws.cell(row=idx, column=4, value=c_desc)
+        c_ds.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        for ci in range(1, 5):
+            ws.cell(row=idx, column=ci).border = _THIN_BORDER
+
+    if audit.categories:
+        end_row = 13 + len(audit.categories)
+        chart = BarChart()
+        chart.type = "bar"
+        chart.style = 10
+        chart.title = f"{biz} — Website Health Breakdown (0–100)"
+        chart.y_axis.title = "Website Area"
+        chart.x_axis.title = "Score"
+        chart.legend = None
+        chart.width = 18
+        chart.height = 9
+        chart.add_data(Reference(ws, min_col=2, min_row=13, max_row=end_row), titles_from_data=True)
+        chart.set_categories(Reference(ws, min_col=1, min_row=14, max_row=end_row))
+        ws.add_chart(chart, f"A{end_row + 2}")
+
+    ws.column_dimensions["A"].width = 36
+    ws.column_dimensions["B"].width = 16
+    ws.column_dimensions["C"].width = 20
+    ws.column_dimensions["D"].width = 48
+    ws.column_dimensions["E"].width = 16
+    ws.column_dimensions["F"].width = 16
+
+    # Sheet 2: Simple Fix Checklist
+    ws_act = wb.create_sheet("Top Fixes Checklist")
+    _apply_banner(
+        ws_act,
+        business_name=biz,
+        title="SIMPLE STEP-BY-STEP FIX CHECKLIST",
+        subtitle=f"Prioritized improvements for {biz}—start from #1 at the top",
+        intro="Each row explains what to improve in plain English, why it helps, and how to confirm it's done.",
+        max_col=5,
+    )
+    _style_table_header(ws_act, 6, ["#", "Priority", "What to Improve", "Simple Action Step", "How to Verify"])
+    for idx, item in enumerate(audit.action_plan[:15], start=7):
+        ws_act.row_dimensions[idx].height = 36
+        vals = [idx - 6, item.priority, item.title, item.action, item.verify_check]
+        for ci, val in enumerate(vals, start=1):
+            cell = ws_act.cell(row=idx, column=ci, value=val)
+            cell.border = _THIN_BORDER
+            cell.alignment = Alignment(horizontal="center" if ci in (1, 2) else "left", vertical="center", wrap_text=True)
+            cell.font = Font(name="Calibri", size=10, bold=(ci in (1, 3)))
+            if idx % 2 == 0:
+                cell.fill = _ZEBRA_FILL
+    ws_act.column_dimensions["A"].width = 8
+    ws_act.column_dimensions["B"].width = 14
+    ws_act.column_dimensions["C"].width = 30
+    ws_act.column_dimensions["D"].width = 48
+    ws_act.column_dimensions["E"].width = 36
 
     buf = io.BytesIO()
     wb.save(buf)
