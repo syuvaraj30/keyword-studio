@@ -14,9 +14,11 @@ from app.ads.models import (
     AdAutomationRequest,
     AdCampaignWorkspace,
     AdConceptSpec,
+    AdLeadSimulationRequest,
     BrandDnaProfile,
     UnitEconomicsPlan,
 )
+from app.ads.simulator import simulate_ads_lead_forecast
 from app.config import Settings
 from app.llm_clustering import GeminiKeywordClient
 from app.seo_audit.analyzer import _SeoHtmlParser, _assert_safe_resolved_host
@@ -148,6 +150,17 @@ async def run_complete_ads_analysis(
         meta_split = round(request.daily_budget * 0.55, 2)
         google_split = round(request.daily_budget * 0.45, 2)
 
+    lead_simulation = simulate_ads_lead_forecast(
+        AdLeadSimulationRequest(
+            industry=request.industry,
+            objective=request.objective,
+            platforms=request.platforms,
+            daily_budget=request.daily_budget,
+            currency=request.currency,
+            target_country=request.target_country,
+        )
+    )
+
     unit_economics = UnitEconomicsPlan(
         daily_budget=request.daily_budget,
         monthly_budget_estimate=round(request.daily_budget * 30.4, 2),
@@ -158,6 +171,7 @@ async def run_complete_ads_analysis(
         recommended_bidding_google="Maximize Conversions during initial learning; layer Target CPA after 30+ verified conversions/30d.",
         learning_phase_note="Avoid editing targeting, budgets (>20%), or creatives during the first 7 days or until ~50 conversion events accumulate.",
         break_even_note="Track Contribution Margin & verified conversions before scaling; never optimize on platform-reported vanity clicks alone.",
+        lead_simulation=lead_simulation,
     )
 
     brand_dna = BrandDnaProfile(

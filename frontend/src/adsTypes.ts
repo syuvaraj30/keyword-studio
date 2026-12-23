@@ -52,6 +52,97 @@ export interface BrandDnaProfile {
   landing_page_issues: string[];
 }
 
+export interface AdLeadRange {
+  conservative: number;
+  expected: number;
+  optimistic: number;
+}
+
+export interface AdPlatformSimulationBreakdown {
+  platform: "meta" | "google";
+  attribution_window: string;
+  daily_spend: number;
+  monthly_spend: number;
+  budget_share_pct: number;
+  estimated_cpc: number;
+  estimated_ctr_pct: number;
+  estimated_cvr_pct: number;
+  estimated_impressions_monthly: number;
+  estimated_clicks_monthly: number;
+  estimated_leads_monthly: AdLeadRange;
+  estimated_cpl: AdLeadRange;
+  calibration_note: string;
+}
+
+export interface AdSimulationCurvePoint {
+  daily_budget: number;
+  monthly_budget: number;
+  conservative_leads: number;
+  expected_leads: number;
+  optimistic_leads: number;
+  expected_cpl: number;
+}
+
+export interface AdBudgetScenario {
+  tier: string;
+  label: string;
+  daily_budget: number;
+  monthly_budget: number;
+  expected_clicks_monthly: number;
+  expected_leads_monthly: AdLeadRange;
+  expected_cpl: number;
+  estimated_customers_monthly: number | null;
+  estimated_revenue_monthly: number | null;
+}
+
+export interface AdLeadSimulationResult {
+  currency: string;
+  industry: string;
+  objective: AdObjective;
+  platforms: AdPlatform;
+  target_country: string;
+  daily_budget: number;
+  monthly_budget: number;
+  calibration_source: "industry_benchmark" | "live_campaign_metrics" | "custom_override";
+  calibration_label: string;
+  estimated_impressions_monthly: number;
+  estimated_clicks_monthly: number;
+  estimated_ctr_pct: number;
+  estimated_cpc: number;
+  estimated_cvr_pct: number;
+  estimated_leads_daily: AdLeadRange;
+  estimated_leads_monthly: AdLeadRange;
+  estimated_cpl: AdLeadRange;
+  target_leads_monthly: number | null;
+  recommended_daily_budget_for_target: AdLeadRange | null;
+  recommended_monthly_budget_for_target: AdLeadRange | null;
+  close_rate_pct: number | null;
+  avg_deal_value: number | null;
+  estimated_customers_monthly: AdLeadRange | null;
+  estimated_revenue_monthly: AdLeadRange | null;
+  estimated_roas: number | null;
+  platform_breakdown: AdPlatformSimulationBreakdown[];
+  spend_curve: AdSimulationCurvePoint[];
+  scenarios: AdBudgetScenario[];
+  assumptions_summary: string[];
+  disclaimer: string;
+}
+
+export interface AdLeadSimulationRequest {
+  industry: string;
+  objective: AdObjective;
+  platforms: AdPlatform;
+  daily_budget: number;
+  currency: string;
+  target_country: string;
+  target_leads_monthly?: number | null;
+  custom_cpc?: number | null;
+  custom_cvr_pct?: number | null;
+  close_rate_pct?: number | null;
+  avg_deal_value?: number | null;
+  campaign_id?: string | null;
+}
+
 export interface UnitEconomicsPlan {
   daily_budget: number;
   monthly_budget_estimate: number;
@@ -62,6 +153,7 @@ export interface UnitEconomicsPlan {
   recommended_bidding_google: string;
   learning_phase_note: string;
   break_even_note: string;
+  lead_simulation?: AdLeadSimulationResult | null;
 }
 
 export interface AdConceptSpec {

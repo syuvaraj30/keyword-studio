@@ -109,6 +109,97 @@ class BrandDnaProfile(BaseModel):
     landing_page_issues: list[str] = Field(default_factory=list)
 
 
+class AdLeadRange(BaseModel):
+    conservative: float
+    expected: float
+    optimistic: float
+
+
+class AdPlatformSimulationBreakdown(BaseModel):
+    platform: Literal["meta", "google"]
+    attribution_window: str
+    daily_spend: float
+    monthly_spend: float
+    budget_share_pct: float
+    estimated_cpc: float
+    estimated_ctr_pct: float
+    estimated_cvr_pct: float
+    estimated_impressions_monthly: int
+    estimated_clicks_monthly: int
+    estimated_leads_monthly: AdLeadRange
+    estimated_cpl: AdLeadRange
+    calibration_note: str
+
+
+class AdSimulationCurvePoint(BaseModel):
+    daily_budget: float
+    monthly_budget: float
+    conservative_leads: float
+    expected_leads: float
+    optimistic_leads: float
+    expected_cpl: float
+
+
+class AdBudgetScenario(BaseModel):
+    tier: str
+    label: str
+    daily_budget: float
+    monthly_budget: float
+    expected_clicks_monthly: int
+    expected_leads_monthly: AdLeadRange
+    expected_cpl: float
+    estimated_customers_monthly: Optional[float] = None
+    estimated_revenue_monthly: Optional[float] = None
+
+
+class AdLeadSimulationResult(BaseModel):
+    currency: str
+    industry: str
+    objective: AdObjective
+    platforms: AdPlatform
+    target_country: str
+    daily_budget: float
+    monthly_budget: float
+    calibration_source: Literal["industry_benchmark", "live_campaign_metrics", "custom_override"]
+    calibration_label: str
+    estimated_impressions_monthly: int
+    estimated_clicks_monthly: int
+    estimated_ctr_pct: float
+    estimated_cpc: float
+    estimated_cvr_pct: float
+    estimated_leads_daily: AdLeadRange
+    estimated_leads_monthly: AdLeadRange
+    estimated_cpl: AdLeadRange
+    target_leads_monthly: Optional[int] = None
+    recommended_daily_budget_for_target: Optional[AdLeadRange] = None
+    recommended_monthly_budget_for_target: Optional[AdLeadRange] = None
+    close_rate_pct: Optional[float] = None
+    avg_deal_value: Optional[float] = None
+    estimated_customers_monthly: Optional[AdLeadRange] = None
+    estimated_revenue_monthly: Optional[AdLeadRange] = None
+    estimated_roas: Optional[float] = None
+    platform_breakdown: list[AdPlatformSimulationBreakdown] = Field(default_factory=list)
+    spend_curve: list[AdSimulationCurvePoint] = Field(default_factory=list)
+    scenarios: list[AdBudgetScenario] = Field(default_factory=list)
+    assumptions_summary: list[str] = Field(default_factory=list)
+    disclaimer: str
+
+
+class AdLeadSimulationRequest(BaseModel):
+    industry: AdIndustry = "Generic"
+    objective: AdObjective = "LEADS"
+    platforms: AdPlatform = "both"
+    daily_budget: float = Field(default=50.0, ge=1.0, le=100000.0)
+    currency: str = Field(default="USD", min_length=3, max_length=6)
+    target_country: str = Field(default="US", min_length=2, max_length=4)
+    target_leads_monthly: Optional[int] = Field(default=None, ge=1, le=100000)
+    custom_cpc: Optional[float] = Field(default=None, gt=0.0, le=50000.0)
+    custom_cvr_pct: Optional[float] = Field(default=None, gt=0.0, le=80.0)
+    close_rate_pct: Optional[float] = Field(default=None, gt=0.0, le=100.0)
+    avg_deal_value: Optional[float] = Field(default=None, ge=0.0, le=10000000.0)
+    campaign_id: Optional[str] = None
+
+
 class UnitEconomicsPlan(BaseModel):
     daily_budget: float
     monthly_budget_estimate: float
@@ -119,6 +210,7 @@ class UnitEconomicsPlan(BaseModel):
     recommended_bidding_google: str
     learning_phase_note: str
     break_even_note: str
+    lead_simulation: Optional[AdLeadSimulationResult] = None
 
 
 class AdConceptSpec(BaseModel):

@@ -49,6 +49,7 @@ import {
   AdsPortfolioOverviewView,
   CampaignMonitoringPanel,
 } from "./AdsInteractiveDashboard";
+import { AdLeadSimulator } from "./AdLeadSimulator";
 
 interface AdsPrefillBrief {
   business_name: string;
@@ -745,6 +746,19 @@ export function AdsWorkspace({
               />
             </div>
 
+            <AdLeadSimulator
+              compact
+              externalValues={{
+                industry,
+                objective,
+                platforms,
+                dailyBudget: Number(dailyBudget) || 50,
+                currency: currency.trim().toUpperCase() || "USD",
+                targetCountry: targetCountry.trim().toUpperCase() || "US",
+              }}
+              onApplyBudget={(recommendedDaily) => setDailyBudget(recommendedDaily)}
+            />
+
             {/* Optional Custom Image / Video Upload */}
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -945,6 +959,22 @@ export function AdsWorkspace({
                 </div>
               </div>
               <p className="mt-3 text-slate-600">{activeCampaign.unit_economics.learning_phase_note}</p>
+              {activeCampaign.unit_economics.lead_simulation && (
+                <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+                  <div className="text-[11px] font-bold text-indigo-950">
+                    Est. Monthly Leads:{" "}
+                    {Math.round(activeCampaign.unit_economics.lead_simulation.estimated_leads_monthly.conservative)}
+                    {" – "}
+                    {Math.round(activeCampaign.unit_economics.lead_simulation.estimated_leads_monthly.optimistic)}
+                    {" "}
+                    (mid {Math.round(activeCampaign.unit_economics.lead_simulation.estimated_leads_monthly.expected)})
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-indigo-800">
+                    Est. CPL: {activeCampaign.unit_economics.currency}{" "}
+                    {activeCampaign.unit_economics.lead_simulation.estimated_cpl.expected} • Use simulator below to test budget changes.
+                  </div>
+                </div>
+              )}
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs">
@@ -1026,6 +1056,9 @@ export function AdsWorkspace({
               )}
             </section>
           </div>
+
+          {/* Interactive Spend-to-Lead Simulator (calibrated with campaign settings & live snapshots) */}
+          <AdLeadSimulator campaign={activeCampaign} />
 
           {/* 2. Generated & Uploaded Image & Video Studio */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">

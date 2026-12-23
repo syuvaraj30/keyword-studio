@@ -24,6 +24,7 @@ import type {
   AdsMonitoringHistoryPoint,
   AdsPortfolioOverview,
 } from "../../adsTypes";
+import { AdLeadSimulator } from "./AdLeadSimulator";
 
 function formatShortTime(iso: string | null | undefined): string {
   if (!iso) return "Never";
@@ -286,6 +287,9 @@ export function AdsPortfolioOverviewView({
           </div>
         </div>
       </div>
+
+      {/* Interactive Spend-to-Lead Estimation Simulator */}
+      <AdLeadSimulator />
 
       {/* Interactive Chart + Live Alerts Split */}
       <div className="grid gap-6 lg:grid-cols-12">

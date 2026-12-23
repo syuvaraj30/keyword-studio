@@ -11,6 +11,8 @@ import type {
   AdAutomationRequest,
   AdCampaignSummary,
   AdCampaignWorkspace,
+  AdLeadSimulationRequest,
+  AdLeadSimulationResult,
   AdMediaPreference,
   AdPlatform,
   AdsJobStatus,
@@ -175,6 +177,13 @@ export function syncAnalyzeAdResults(
   return apiJson<AdCampaignWorkspace>(`/api/v1/ads/campaigns/${campaignId}/analyze-results`, {
     method: "POST",
     body: manual ? JSON.stringify(manual) : undefined,
+  });
+}
+
+export function simulateAdLeads(payload: AdLeadSimulationRequest): Promise<AdLeadSimulationResult> {
+  return apiJson<AdLeadSimulationResult>("/api/v1/ads/simulate", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

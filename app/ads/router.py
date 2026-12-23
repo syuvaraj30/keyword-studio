@@ -24,6 +24,8 @@ from app.ads.models import (
     AdAutomationRequest,
     AdCampaignSummary,
     AdCampaignWorkspace,
+    AdLeadSimulationRequest,
+    AdLeadSimulationResult,
     AdsJobStatus,
     AdsMonitoringUpdateRequest,
     AdsPortfolioOverview,
@@ -35,6 +37,7 @@ from app.ads.models import (
     PlatformPerformanceSnapshot,
     PublishCampaignRequest,
 )
+from app.ads.simulator import simulate_ads_lead_forecast
 from app.ads.monitoring import (
     build_portfolio_overview,
     execute_campaign_monitoring_check,
@@ -477,6 +480,18 @@ async def pause_published_campaign(
     receipt.message = msg
     await store.save_campaign(camp)
     return camp
+
+
+@ads_router.post("/simulate", response_model=AdLeadSimulationResult)
+async def simulate_ads_budget_and_leads(
+    payload: AdLeadSimulationRequest,
+    store: AdsStore = Depends(_get_ads_store),
+) -> AdLeadSimulationResult:
+    """Estimate expected leads and recommended spend from budget/goal & optional live campaign calibration."""
+    campaign: Optional[AdCampaignWorkspace] = None
+    if payload.campaign_id:
+        campaign = await store.get_campaign(payload.campaign_id)
+    return simulate_ads_lead_forecast(payload, campaign=campaign)
 
 
 @ads_router.get("/overview", response_model=AdsPortfolioOverview)
