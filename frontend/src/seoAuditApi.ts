@@ -34,7 +34,7 @@ export function deleteSeoAudit(auditId: string): Promise<{ deleted: boolean }> {
 
 export function getSeoAuditExportUrl(
   auditId: string,
-  format: "html" | "xlsx" | "md" | "json"
+  format: "pdf" | "html" | "xlsx" | "md" | "json"
 ): string {
   const accessKey = getStoredAccessKey();
   const base = `/api/v1/seo-audit/audits/${auditId}/export?format=${format}`;

@@ -52,6 +52,10 @@ from app.storage.export_excel import (
     export_research_excel,
     export_seo_audit_excel,
 )
+from app.storage.export_pdf import (
+    export_research_pdf,
+    export_seo_audit_pdf,
+)
 
 
 def _sample_research_output() -> KeywordSearchOutput:
@@ -368,3 +372,28 @@ class TestExcelExport(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("spreadsheetml.sheet", r5.headers["content-type"])
                 self.assertIn("Aarav_Dental_Studio_SEO_Report.xlsx", r5.headers["content-disposition"])
                 self.assertNotIn("www.", r5.headers["content-disposition"])
+
+                pdf_kw = export_research_pdf(out)
+                self.assertTrue(pdf_kw.startswith(b"%PDF-"))
+                self.assertGreater(len(pdf_kw), 2000)
+
+                pdf_audit = export_seo_audit_pdf(sample_audit)
+                self.assertTrue(pdf_audit.startswith(b"%PDF-"))
+                self.assertGreater(len(pdf_audit), 2000)
+
+                r6 = client.get(f"/api/v1/research/runs/{out.metadata.run_id}/export?format=pdf")
+                self.assertEqual(r6.status_code, 200)
+                self.assertEqual(r6.headers["content-type"], "application/pdf")
+                self.assertTrue(r6.content.startswith(b"%PDF-"))
+                self.assertIn("Austin_Smile_Studio_Growth_Report.pdf", r6.headers["content-disposition"])
+
+                r7 = client.get(f"/api/v1/research/runs/{out.metadata.run_id}/export-report?format=pdf")
+                self.assertEqual(r7.status_code, 200)
+                self.assertEqual(r7.headers["content-type"], "application/pdf")
+                self.assertTrue(r7.content.startswith(b"%PDF-"))
+
+                r8 = client.get(f"/api/v1/seo-audit/audits/{sample_audit.audit_id}/export?format=pdf")
+                self.assertEqual(r8.status_code, 200)
+                self.assertEqual(r8.headers["content-type"], "application/pdf")
+                self.assertTrue(r8.content.startswith(b"%PDF-"))
+                self.assertIn("Aarav_Dental_Studio_SEO_Report.pdf", r8.headers["content-disposition"])

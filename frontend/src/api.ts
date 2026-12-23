@@ -135,7 +135,7 @@ export function updateRunKeyword(
   );
 }
 
-export function getExportUrl(runId: string, format: "csv" | "json" | "xlsx"): string {
+export function getExportUrl(runId: string, format: "csv" | "json" | "xlsx" | "pdf"): string {
   const accessKey = getStoredAccessKey();
   const base = `/api/v1/research/runs/${runId}/export?format=${format}`;
   return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;
@@ -158,7 +158,7 @@ export function computeInlineDecisionReport(run: KeywordSearchOutput): Promise<D
   });
 }
 
-export function getDecisionReportExportUrl(runId: string, format: "csv" | "html" | "xlsx"): string {
+export function getDecisionReportExportUrl(runId: string, format: "csv" | "html" | "xlsx" | "pdf"): string {
   const accessKey = getStoredAccessKey();
   const base = `/api/v1/research/runs/${runId}/export-report?format=${format}`;
   return accessKey ? `${base}&access_key=${encodeURIComponent(accessKey)}` : base;

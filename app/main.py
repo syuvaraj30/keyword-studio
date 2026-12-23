@@ -73,6 +73,7 @@ from app.storage.db import DatabaseStore
 from app.storage.export_excel import (
     export_research_excel,
 )
+from app.storage.export_pdf import export_research_pdf
 from app.storage.export import (
     export_decision_report_csv,
     export_decision_report_html,
@@ -670,59 +671,75 @@ _XLSX_MEDIA_TYPE = (
 @app.get("/api/v1/research/runs/{run_id}/export-report")
 async def export_run_decision_report(
     run_id: UUID,
-    format: Literal["csv", "html", "xlsx"] = Query(default="csv"),
+    format: Literal["csv", "html", "xlsx", "pdf"] = Query(default="csv"),
     db_store: DatabaseStore = Depends(get_db_store),
 ) -> Response:
     run = await db_store.get_run(str(run_id))
     if run is None:
         raise HTTPException(status_code=404, detail="Research run not found.")
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    safe_biz = "_".join(
+        "".join(c if c.isalnum() or c in "-_ " else " " for c in run.business_name).split()
+    )[:50] or "Business"
+    if format == "pdf":
+        return Response(
+            content=export_research_pdf(run),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.pdf"'},
+        )
     if format == "xlsx":
         return Response(
             content=export_research_excel(run),
             media_type=_XLSX_MEDIA_TYPE,
-            headers={"Content-Disposition": f'attachment; filename="{safe_name}_growth_report.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.xlsx"'},
         )
     if format == "html":
         return Response(
             content=export_decision_report_html(run),
             media_type="text/html; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{safe_name}_organic_vs_paid_report.html"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_organic_vs_paid_report.html"'},
         )
     return Response(
         content=export_decision_report_csv(run),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}_organic_vs_paid_report.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_biz}_organic_vs_paid_report.csv"'},
     )
 
 
 @app.get("/api/v1/research/runs/{run_id}/export")
 async def export_research_run(
     run_id: UUID,
-    format: Literal["csv", "json", "xlsx"] = Query(default="csv"),
+    format: Literal["csv", "json", "xlsx", "pdf"] = Query(default="csv"),
     db_store: DatabaseStore = Depends(get_db_store),
 ) -> Response:
     run = await db_store.get_run(str(run_id))
     if run is None:
         raise HTTPException(status_code=404, detail="Research run not found.")
 
-    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in run.business_name.lower())[:40]
+    safe_biz = "_".join(
+        "".join(c if c.isalnum() or c in "-_ " else " " for c in run.business_name).split()
+    )[:50] or "Business"
+    if format == "pdf":
+        return Response(
+            content=export_research_pdf(run),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.pdf"'},
+        )
     if format == "xlsx":
         return Response(
             content=export_research_excel(run),
             media_type=_XLSX_MEDIA_TYPE,
-            headers={"Content-Disposition": f'attachment; filename="{safe_name}_growth_report.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_Growth_Report.xlsx"'},
         )
     if format == "json":
         return Response(
             content=export_run_json(run),
             media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="{safe_name}_keywords.json"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_keywords.json"'},
         )
     return Response(
         content=export_run_csv(run),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}_keywords.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_biz}_keywords.csv"'},
     )
 
 

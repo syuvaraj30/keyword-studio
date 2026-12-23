@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
   Filter,
   Layers,
   Search,
@@ -188,11 +189,18 @@ export function ResultsDashboard({
           {!isEmptyRun && (
             <>
               <a
+                href={getExportUrl(run.metadata.run_id, "pdf")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                PDF Report
+              </a>
+              <a
                 href={getExportUrl(run.metadata.run_id, "xlsx")}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
-                Excel Report (.xlsx)
+                Excel (.xlsx)
               </a>
               <a
                 href={getExportUrl(run.metadata.run_id, "csv")}

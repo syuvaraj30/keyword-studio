@@ -20,6 +20,7 @@ from app.seo_audit.report_export import (
     resolve_audit_business_name,
 )
 from app.storage.export_excel import export_seo_audit_excel
+from app.storage.export_pdf import export_seo_audit_pdf
 from app.seo_audit.models import (
     SeoAuditJobStatus,
     SeoAuditRequest,
@@ -231,7 +232,7 @@ async def delete_seo_audit(
 @seo_audit_router.get("/audits/{audit_id}/export")
 async def export_seo_audit(
     audit_id: UUID,
-    format: Literal["html", "xlsx", "md", "json"] = Query(default="html"),
+    format: Literal["pdf", "html", "xlsx", "md", "json"] = Query(default="pdf"),
     store: SeoAuditStore = Depends(_get_audit_store),
     db_store: DatabaseStore = Depends(_get_db),
 ) -> Response:
@@ -252,6 +253,12 @@ async def export_seo_audit(
         "".join(c if c.isalnum() or c in "-_ " else " " for c in biz_name).split()
     )[:50] or "Business_SEO"
 
+    if format == "pdf":
+        return Response(
+            content=export_seo_audit_pdf(audit, business_name=biz_name),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_biz}_SEO_Report.pdf"'},
+        )
     if format == "xlsx":
         return Response(
             content=export_seo_audit_excel(audit, business_name=biz_name),
